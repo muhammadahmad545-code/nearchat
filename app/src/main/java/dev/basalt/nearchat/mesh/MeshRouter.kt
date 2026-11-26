@@ -75,7 +75,7 @@ class MeshRouter(
         prune()
         markSeen(env.id)
         if (env.kind == Envelope.KIND_ACK) dropAcked(env)
-        val e = enqueue(env, own = true, from = null)
+        val e = enqueue(env, own = true, from = null) ?: return
         for (p in peers.toList()) sendTo(p, e)
     }
 

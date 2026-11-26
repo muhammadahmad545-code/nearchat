@@ -26,6 +26,10 @@ object Prefs {
     val theme = MutableStateFlow(0) // 0 system, 1 light, 2 dark
     val introDone = MutableStateFlow(false)
     val permissionsAsked = MutableStateFlow(false)
+    val readReceipts = MutableStateFlow(true)
+    val batterySaver = MutableStateFlow(false)
+    val relayedTotal = MutableStateFlow(0L)
+    val relayedToday = MutableStateFlow(0L)
 
     fun init(context: Context) {
         if (::sp.isInitialized) return
@@ -37,7 +41,27 @@ object Prefs {
         theme.value = sp.getInt("theme", 0)
         introDone.value = sp.getBoolean("introDone", false)
         permissionsAsked.value = sp.getBoolean("permissionsAsked", false)
+        readReceipts.value = sp.getBoolean("readReceipts", true)
+        batterySaver.value = sp.getBoolean("batterySaver", false)
+        relayedTotal.value = sp.getLong("relayedTotal", 0)
+        relayedToday.value = if (sp.getLong("relayedDay", 0) == today()) sp.getLong("relayedToday", 0) else 0
     }
+
+    private fun today(): Long = System.currentTimeMillis() / 86_400_000L
+
+    /** Count one envelope carried for someone else (today and in total). */
+    @Synchronized
+    fun countRelay() {
+        val day = today()
+        val todayCount = if (sp.getLong("relayedDay", 0) == day) sp.getLong("relayedToday", 0) + 1 else 1
+        val total = sp.getLong("relayedTotal", 0) + 1
+        sp.edit().putLong("relayedDay", day).putLong("relayedToday", todayCount).putLong("relayedTotal", total).apply()
+        relayedToday.value = todayCount
+        relayedTotal.value = total
+    }
+
+    fun setReadReceipts(v: Boolean) { sp.edit().putBoolean("readReceipts", v).apply(); readReceipts.value = v }
+    fun setBatterySaver(v: Boolean) { sp.edit().putBoolean("batterySaver", v).apply(); batterySaver.value = v }
 
     fun setProfile(p: Profile) {
         sp.edit().putString("name", p.name).putInt("color", p.color).putString("emoji", p.emoji).apply()

@@ -121,6 +121,12 @@ jobs:
         with:
           name: apk
           path: dist
+      - name: Download the previous release for the upgrade test
+        run: |
+          mkdir -p old
+          curl -fsSL -o old/nearchat-1.0.0-x86_64.apk \
+            https://github.com/${{ github.repository }}/releases/download/v1.0.0/nearchat-1.0.0-x86_64.apk || rm -f old/*.apk
+          ls -la old
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

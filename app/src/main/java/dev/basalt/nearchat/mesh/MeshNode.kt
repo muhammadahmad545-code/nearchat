@@ -13,14 +13,18 @@ class Incoming(
     val createdAt: Long,
     val app: ByteArray,
     val viaPeer: String,
+    /** Hops left when it arrived; with the sender's starting ttl this gives the hop count. */
+    val ttl: Int = Envelope.DEFAULT_TTL,
 )
 
 interface NodeListener {
     /** Return true to send a delivery ack (direct messages only). */
     fun onMessage(m: Incoming): Boolean
 
-    fun onDelivered(id: String) {}
+    /** [hops] is how many phones the ack crossed on its way back (1 = direct). */
+    fun onDelivered(id: String, hops: Int) {}
     fun onHandedOff(id: String) {}
+    fun onRelayed() {}
 }
 
 /**
@@ -51,6 +55,10 @@ class MeshNode(
             override fun onEnvelope(env: Envelope, viaPeer: String) = handle(env, viaPeer)
             override fun onHandedOff(id: String) {
                 listener?.onHandedOff(id)
+            }
+
+            override fun onRelayed() {
+                listener?.onRelayed()
             }
         }
     }
@@ -103,7 +111,7 @@ class MeshNode(
                 val x = env.body.copyOfRange(16, 48)
                 val ed = env.body.copyOfRange(48, 80)
                 if (Crypto.keyHash(x, ed) != env.from || !Crypto.verify(ed, env.sig, env.signedBytes())) return
-                listener?.onDelivered(Hex.encode(env.body.copyOfRange(0, 16)))
+                listener?.onDelivered(Hex.encode(env.body.copyOfRange(0, 16)), (Envelope.DEFAULT_TTL - env.ttl + 1).coerceAtLeast(1))
             }
             Envelope.KIND_DIRECT -> {
                 if (env.to != identity.hash) return
@@ -132,6 +140,6 @@ class MeshNode(
         val ed = plain.copyOfRange(32, 64)
         if (Crypto.keyHash(x, ed) != env.from) return null
         if (!Crypto.verify(ed, env.sig, env.signedBytes())) return null
-        return Incoming(env.id, scope, env.to, env.from, x, ed, env.createdAt, plain.copyOfRange(64, plain.size), viaPeer)
+        return Incoming(env.id, scope, env.to, env.from, x, ed, env.createdAt, plain.copyOfRange(64, plain.size), viaPeer, env.ttl)
     }
 }

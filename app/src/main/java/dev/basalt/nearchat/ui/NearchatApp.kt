@@ -86,6 +86,7 @@ private fun MainNav(activity: MainActivity) {
             l == "room" -> nav.navigate(Routes.chat(Mesh.PUBLIC_CHAT)) { launchSingleTop = true }
             l == "scan" -> nav.navigate(Routes.SCAN) { launchSingleTop = true }
             l == "newchat" -> nav.navigate(Routes.NEW_CHAT) { launchSingleTop = true }
+            l == "sos" -> nav.navigate("sos") { launchSingleTop = true }
             l == "nearby" -> { nav.popBackStack(Routes.TABS, false); tab = 1 }
             l == "call" -> if (Calls.state.value.phase != CallPhase.Idle) nav.navigate(Routes.CALL) { launchSingleTop = true }
         }
@@ -108,6 +109,9 @@ private fun MainNav(activity: MainActivity) {
         composable(Routes.NEW_CHAT) { NewChatScreen(nav) }
         composable(Routes.NEW_GROUP) { NewGroupScreen(nav) }
         composable(Routes.CALL) { CallScreen(nav) }
+        composable("sos") { dev.basalt.nearchat.ui.screens.SosScreen(nav) }
+        composable("network") { dev.basalt.nearchat.ui.screens.NetworkScreen(nav) }
+        composable("find/{hash}") { e -> dev.basalt.nearchat.ui.screens.FindScreen(nav, e.arguments?.getString("hash") ?: "") }
         composable("profile") {
             val current by Prefs.profile.collectAsState()
             ProfileSetupScreen(onDone = { nav.popBackStack() }, existing = current)

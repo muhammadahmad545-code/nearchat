@@ -11,6 +11,9 @@ interface RouterListener {
 
     /** One of our own envelopes was handed to at least one neighbour for the first time. */
     fun onHandedOff(id: String) {}
+
+    /** An envelope for someone else was taken on to pass along. */
+    fun onRelayed() {}
 }
 
 /**
@@ -51,6 +54,13 @@ class MeshRouter(
     @Synchronized fun peers(): List<String> = peers.toList()
 
     @Synchronized fun queuedIds(): List<String> = queue.keys.toList()
+
+    /** Our own envelopes still waiting for a path (not yet acked or expired). */
+    @Synchronized fun ownWaiting(): Int = queue.values.count { it.own && it.env.kind != Envelope.KIND_ACK }
+
+    /** Envelopes for other people this phone took on since it started. */
+    @Volatile var relayed = 0L
+        private set
 
     @Synchronized fun queueBytes(): Long = queueBytes
 
@@ -96,6 +106,10 @@ class MeshRouter(
         if (isOnlyForMe(env.to) || env.ttl <= 1) return
         val fwd = env.withTtl(env.ttl - 1)
         val e = enqueue(fwd, own = false, from = fromPeer) ?: return
+        if (!isForMe(env.to)) {
+            relayed++
+            listener?.onRelayed()
+        }
         for (p in peers.toList()) sendTo(p, e)
     }
 

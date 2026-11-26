@@ -40,7 +40,10 @@ class FakeNetwork {
             return true
         }
 
-        override fun onDelivered(id: String) {
+        val hops = mutableListOf<Int>()
+
+        override fun onDelivered(id: String, hops: Int) {
+            this.hops += hops
             delivered += id
         }
 

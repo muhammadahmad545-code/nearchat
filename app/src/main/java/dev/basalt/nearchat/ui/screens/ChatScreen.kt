@@ -1,6 +1,21 @@
 package dev.basalt.nearchat.ui.screens
 
 import android.Manifest
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.ShareLocation
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.unit.IntOffset
+import dev.basalt.nearchat.core.KeyVault
+import dev.basalt.nearchat.core.LiveShare
+import dev.basalt.nearchat.core.MessageOps
+import dev.basalt.nearchat.core.Reactions
+import dev.basalt.nearchat.core.Talkie
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -139,6 +154,17 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
     var deleteDialog by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     val player = remember { VoicePlayer() }
+    var replyTo by remember { mutableStateOf<Message?>(null) }
+    var editing by remember { mutableStateOf<Message?>(null) }
+    var actionFor by remember { mutableStateOf<Message?>(null) }
+    var infoFor by remember { mutableStateOf<Message?>(null) }
+    var locationSheet by remember { mutableStateOf(false) }
+    var members by remember { mutableStateOf<List<String>>(emptyList()) }
+    val talk by Talkie.state.collectAsState()
+    val live by LiveShare.active.collectAsState()
+    val me = remember { KeyVault.load()?.hash ?: "" }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    LaunchedEffect(chatId) { members = Mesh.memberHashes(chatId) }
     val isPublic = chatId == Mesh.PUBLIC_CHAT
     val contact = contacts.firstOrNull { it.hash == chatId }
     val inRange = peers.any { it.hash == chatId }
@@ -150,7 +176,10 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
             player.stop()
         }
     }
-    LaunchedEffect(chatId, messages.size) { Mesh.markRead(chatId) }
+    LaunchedEffect(chatId, messages.size) {
+        Mesh.markRead(chatId)
+        Mesh.sendSeen(chatId)
+    }
 
     fun report(err: String?) {
         if (err != null) scope.launch { snack.showSnackbar(err) }
@@ -175,6 +204,16 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
             }
             snack.showSnackbar(if (ok) "Chat exported" else "Could not export the chat")
         }
+    }
+
+    fun submit() {
+        val t = text
+        text = ""
+        val e = editing
+        val r = replyTo
+        editing = null
+        replyTo = null
+        scope.launch { report(if (e != null) Mesh.editMessage(e, t) else Mesh.sendText(chatId, t, r)) }
     }
 
     val c = chat
@@ -241,6 +280,23 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
                     Text("Messages disappear after ${Mesh.disappearLabel(c!!.disappearSeconds).lowercase()}", style = BasaltType.caption, color = p.textMuted)
                 }
             }
+            if (talk.chatId == chatId && talk.speaker.isNotEmpty()) {
+                Banner(if (talk.mine) "You are talking · release to stop" else "${talk.speaker} is talking…", p.accent)
+            }
+            val myLiveUntil = live[chatId] ?: 0L
+            if (myLiveUntil > System.currentTimeMillis()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Gap.lg, vertical = Gap.xs)
+                        .clip(RoundedCornerShape(Radii.md)).background(p.accentSoft).padding(horizontal = Gap.md, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Sharing live location · ${((myLiveUntil - System.currentTimeMillis()) / 60_000) + 1} min left",
+                        style = BasaltType.label, color = p.accent, modifier = Modifier.weight(1f),
+                    )
+                    Text("Stop", style = BasaltType.label, color = p.danger, modifier = Modifier.clickable { LiveShare.stop(chatId) }.padding(4.dp))
+                }
+            }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 reverseLayout = true,
@@ -255,7 +311,61 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
                     )
                 }
                 items(messages, key = { it.id }) { m ->
-                    Bubble(m, showSender = c?.type != ChatType.DIRECT, player = player, ctx = ctx)
+                    Bubble(
+                        m, showSender = c?.type != ChatType.DIRECT, player = player, ctx = ctx, nav = nav,
+                        onLongPress = { actionFor = m }, onSwipeReply = { if (!m.deleted && m.kind != MsgKind.SYSTEM) replyTo = m },
+                    )
+                }
+            }
+            // Reply / edit bar
+            val bar = editing ?: replyTo
+            if (bar != null) {
+                Row(
+                    Modifier.fillMaxWidth().background(p.surface).padding(start = Gap.lg, end = Gap.xs, top = Gap.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(3.dp).height(34.dp).background(p.accent))
+                    Spacer(Modifier.width(Gap.sm))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (editing != null) "Editing message" else "Replying to ${if (bar.outgoing) "yourself" else bar.senderName}", style = BasaltType.label, color = p.accent)
+                        Text(Mesh.preview(bar), style = BasaltType.caption, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { if (editing != null) text = ""; editing = null; replyTo = null }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Cancel reply", tint = p.textMuted)
+                    }
+                }
+            }
+            // Push-to-talk for people in direct range
+            if (!isPublic && c != null) {
+                Row(
+                    Modifier.fillMaxWidth().background(p.surface).padding(horizontal = Gap.md, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val reachable = members.count { h -> peers.any { it.hash == h } }
+                    Box(
+                        Modifier.clip(RoundedCornerShape(18.dp)).background(if (talk.mine) p.danger else p.fill)
+                            .semantics { contentDescription = "Hold to talk" }
+                            .pointerInput(members) {
+                                detectTapGestures(onPress = {
+                                    val err = Talkie.press(chatId, members)
+                                    if (err != null) { report(err); return@detectTapGestures }
+                                    tryAwaitRelease()
+                                    Talkie.release(chatId)
+                                })
+                            }
+                            .padding(horizontal = Gap.md, vertical = 6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.RecordVoiceOver, null, tint = if (talk.mine) androidx.compose.ui.graphics.Color.White else p.text, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Hold to talk", style = BasaltType.label, color = if (talk.mine) androidx.compose.ui.graphics.Color.White else p.text)
+                        }
+                    }
+                    Spacer(Modifier.width(Gap.sm))
+                    Text(
+                        if (reachable == 0) "Walkie-talkie: nobody in direct range" else "Walkie-talkie: $reachable in direct range",
+                        style = BasaltType.caption, color = p.textFaint,
+                    )
                 }
             }
             // Composer
@@ -263,10 +373,14 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
                 Modifier.fillMaxWidth().background(p.surface).padding(horizontal = Gap.sm, vertical = Gap.sm),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                if (!isPublic) {
-                    Box {
-                        IconButton(onClick = { attach = true }) { Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = p.textMuted) }
-                        DropdownMenu(attach, { attach = false }) {
+                Box {
+                    IconButton(onClick = { attach = true }) { Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = p.textMuted) }
+                    DropdownMenu(attach, { attach = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Location") }, leadingIcon = { Icon(Icons.Rounded.ShareLocation, null) },
+                            onClick = { attach = false; locationSheet = true },
+                        )
+                        if (!isPublic) {
                             DropdownMenuItem(
                                 text = { Text("Photo") }, leadingIcon = { Icon(Icons.Rounded.Image, null) },
                                 onClick = { attach = false; pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -287,20 +401,12 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
                     shape = RoundedCornerShape(22.dp),
                     maxLines = 5,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        val t = text
-                        text = ""
-                        scope.launch { report(Mesh.sendText(chatId, t)) }
-                    }),
+                    keyboardActions = KeyboardActions(onSend = { submit() }),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Message input" },
                 )
                 Spacer(Modifier.width(Gap.xs))
                 if (text.isNotBlank() || isPublic) {
-                    IconButton(onClick = {
-                        val t = text
-                        text = ""
-                        scope.launch { report(Mesh.sendText(chatId, t)) }
-                    }) { Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = p.accent) }
+                    IconButton(onClick = { submit() }) { Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = p.accent) }
                 } else {
                     VoiceButton(recording, onRecording = { recording = it }, ctx = ctx) { file, err ->
                         report(err)
@@ -310,6 +416,20 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
             }
         }
     }
+
+    actionFor?.let { m ->
+        MessageActionsSheet(
+            m, me, onDismiss = { actionFor = null },
+            onReply = { replyTo = m; editing = null; actionFor = null },
+            onReact = { e -> actionFor = null; scope.launch { Mesh.react(m, e) } },
+            onEdit = { editing = m; replyTo = null; text = m.body; actionFor = null },
+            onDelete = { actionFor = null; scope.launch { report(Mesh.deleteForEveryone(m)) } },
+            onInfo = { infoFor = m; actionFor = null },
+            onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); actionFor = null },
+        )
+    }
+    infoFor?.let { m -> MessageInfoDialog(messages.firstOrNull { it.id == m.id } ?: m) { infoFor = null } }
+    if (locationSheet) LocationShareSheet(chatId, isPublic, onDismiss = { locationSheet = false }, report = { report(it) })
 
     if (disappearDialog) {
         AlertDialog(
@@ -364,7 +484,25 @@ fun membersOf(json: String?): List<String> = try {
 }
 
 @Composable
-private fun Bubble(m: Message, showSender: Boolean, player: VoicePlayer, ctx: Context) {
+private fun Banner(text: String, tone: androidx.compose.ui.graphics.Color) {
+    val p = Basalt.colors
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Gap.lg, vertical = Gap.xs)
+            .clip(RoundedCornerShape(Radii.md)).background(p.soft(tone)).padding(horizontal = Gap.md, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.RecordVoiceOver, null, tint = tone, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(Gap.sm))
+        Text(text, style = BasaltType.label, color = tone)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(
+    m: Message, showSender: Boolean, player: VoicePlayer, ctx: Context, nav: NavHostController,
+    onLongPress: () -> Unit, onSwipeReply: () -> Unit,
+) {
     val p = Basalt.colors
     if (m.kind == MsgKind.SYSTEM) {
         Text(
@@ -374,71 +512,117 @@ private fun Bubble(m: Message, showSender: Boolean, player: VoicePlayer, ctx: Co
         return
     }
     val mine = m.outgoing
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
-        if (!mine && showSender) {
-            Avatar(m.senderName, m.senderHash, size = 28.dp)
-            Spacer(Modifier.width(6.dp))
-        }
-        Column(
-            Modifier.widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp))
-                .background(if (mine) p.accentSoft else p.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+    var dx by remember { mutableFloatStateOf(0f) }
+    val sos = m.kind == MsgKind.SOS
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .pointerInput(m.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { if (dx > 140f) onSwipeReply(); dx = 0f },
+                    onDragCancel = { dx = 0f },
+                ) { _, amount -> dx = (dx + amount).coerceIn(0f, 220f) }
+            },
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        Row(
+            Modifier.offset { IntOffset(dx.toInt(), 0) },
+            verticalAlignment = Alignment.Bottom,
         ) {
-            if (!mine && showSender) Text(m.senderName, style = BasaltType.label, color = p.accent)
-            when (m.kind) {
-                MsgKind.IMAGE -> {
-                    val bmp = remember(m.filePath) { m.filePath?.let { thumbnail(it) } }
-                    if (bmp != null) {
-                        Image(
-                            bmp.asImageBitmap(), contentDescription = "Photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(220.dp, 220.dp * bmp.height / maxOf(1, bmp.width)).clip(RoundedCornerShape(10.dp)).clickable { openFile(ctx, m) },
-                        )
-                    } else Text("Photo", style = BasaltType.body, color = p.text)
-                }
-                MsgKind.VOICE -> {
-                    val playing by player.playing.collectAsState()
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { player.toggle(m) }) {
-                        Box(Modifier.size(34.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
-                            Icon(if (playing == m.id) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play voice note", tint = p.onAccent)
-                        }
-                        Spacer(Modifier.width(Gap.sm))
-                        Text("Voice note · ${sizeLabel(m.fileSize)}", style = BasaltType.body, color = p.text)
-                    }
-                }
-                MsgKind.FILE -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { openFile(ctx, m) }) {
-                    Icon(Icons.AutoMirrored.Rounded.InsertDriveFile, null, tint = p.accent)
-                    Spacer(Modifier.width(Gap.sm))
-                    Column {
-                        Text(m.fileName ?: "File", style = BasaltType.bodyStrong, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(sizeLabel(m.fileSize), style = BasaltType.caption, color = p.textMuted)
-                    }
-                }
-                else -> Text(m.body, style = BasaltType.body, color = p.text)
+            if (!mine && showSender) {
+                Avatar(m.senderName, m.senderHash, size = 28.dp)
+                Spacer(Modifier.width(6.dp))
             }
-            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                if (m.expiresAt != null) {
-                    Icon(Icons.Rounded.Timer, null, tint = p.textFaint, modifier = Modifier.size(11.dp))
-                    Spacer(Modifier.width(3.dp))
-                }
-                Text(clockLabel(m.createdAt), style = BasaltType.caption.copy(fontSize = 11.sp), color = p.textFaint)
-                if (mine) {
-                    Spacer(Modifier.width(4.dp))
-                    val (icon, label) = when (m.status) {
-                        MsgStatus.SENDING -> Icons.Rounded.Schedule to "Sending"
-                        MsgStatus.SENT -> Icons.Rounded.Done to "Sent"
-                        MsgStatus.DELIVERED -> Icons.Rounded.DoneAll to "Delivered"
-                        else -> Icons.Rounded.ErrorOutline to "Failed"
+            Column(
+                Modifier.widthIn(max = 300.dp)
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp))
+                    .background(if (sos) p.dangerSoft else if (mine) p.accentSoft else p.surface)
+                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                    .semantics { contentDescription = "Message from ${if (mine) "you" else m.senderName}" }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                if (!mine && showSender && !sos) Text(m.senderName, style = BasaltType.label, color = p.accent)
+                if (m.replyPreview != null && !m.deleted) {
+                    Row(Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp)).background(p.fill).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Box(Modifier.width(2.dp).height(30.dp).background(p.accent))
+                        Spacer(Modifier.width(6.dp))
+                        Text(m.replyPreview, style = BasaltType.caption, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(
-                        icon, contentDescription = label,
-                        tint = when (m.status) {
-                            MsgStatus.DELIVERED -> p.accent
-                            MsgStatus.FAILED -> p.danger
-                            else -> p.textFaint
-                        },
-                        modifier = Modifier.size(14.dp),
+                }
+                when {
+                    m.deleted -> Text(
+                        MessageOps.DELETED_TEXT, style = BasaltType.body.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = p.textFaint,
+                    )
+                    m.kind == MsgKind.LOCATION || sos -> LocationCard(m, nav, sos)
+                    m.kind == MsgKind.IMAGE -> {
+                        val bmp = remember(m.filePath) { m.filePath?.let { thumbnail(it) } }
+                        if (bmp != null) {
+                            Image(
+                                bmp.asImageBitmap(), contentDescription = "Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(220.dp, 220.dp * bmp.height / maxOf(1, bmp.width)).clip(RoundedCornerShape(10.dp)).clickable { openFile(ctx, m) },
+                            )
+                        } else Text("Photo", style = BasaltType.body, color = p.text)
+                    }
+                    m.kind == MsgKind.VOICE -> {
+                        val playing by player.playing.collectAsState()
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { player.toggle(m) }) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+                                Icon(if (playing == m.id) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play voice note", tint = p.onAccent)
+                            }
+                            Spacer(Modifier.width(Gap.sm))
+                            Text("Voice note · ${sizeLabel(m.fileSize)}", style = BasaltType.body, color = p.text)
+                        }
+                    }
+                    m.kind == MsgKind.FILE -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { openFile(ctx, m) }) {
+                        Icon(Icons.AutoMirrored.Rounded.InsertDriveFile, null, tint = p.accent)
+                        Spacer(Modifier.width(Gap.sm))
+                        Column {
+                            Text(m.fileName ?: "File", style = BasaltType.bodyStrong, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(sizeLabel(m.fileSize), style = BasaltType.caption, color = p.textMuted)
+                        }
+                    }
+                    else -> Text(m.body, style = BasaltType.body, color = p.text)
+                }
+                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                    if (m.expiresAt != null) {
+                        Icon(Icons.Rounded.Timer, null, tint = p.textFaint, modifier = Modifier.size(11.dp))
+                        Spacer(Modifier.width(3.dp))
+                    }
+                    if (m.edited && !m.deleted) {
+                        Text("(edited) ", style = BasaltType.caption.copy(fontSize = 11.sp), color = p.textFaint)
+                    }
+                    Text(clockLabel(m.createdAt), style = BasaltType.caption.copy(fontSize = 11.sp), color = p.textFaint)
+                    if (mine) {
+                        Spacer(Modifier.width(4.dp))
+                        val (icon, label) = when (m.status) {
+                            MsgStatus.SENDING -> Icons.Rounded.Schedule to "Sending"
+                            MsgStatus.SENT -> Icons.Rounded.Done to "Sent"
+                            MsgStatus.DELIVERED -> Icons.Rounded.DoneAll to "Delivered"
+                            MsgStatus.SEEN -> Icons.Rounded.DoneAll to "Seen"
+                            else -> Icons.Rounded.ErrorOutline to "Failed"
+                        }
+                        Icon(
+                            icon, contentDescription = label,
+                            tint = when (m.status) {
+                                MsgStatus.SEEN -> SeenBlue
+                                MsgStatus.DELIVERED -> p.textMuted
+                                MsgStatus.FAILED -> p.danger
+                                else -> p.textFaint
+                            },
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
+        val reactions = Reactions.summary(m.reactions)
+        if (reactions.isNotEmpty() && !m.deleted) {
+            Row(Modifier.padding(top = 2.dp, start = if (!mine && showSender) 34.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                reactions.forEach { (e, n) ->
+                    Text(
+                        "$e $n", style = BasaltType.caption, color = p.text,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(p.surface)
+                            .border(1.dp, p.border, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }

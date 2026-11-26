@@ -8,6 +8,25 @@ Part of the <b>Basalt</b> suite of offline Android apps.</p>
 
 ---
 
+## What's new in 1.1
+
+- **SOS alert**: hold the red SOS button for 3 seconds. Your name, an optional note and your GPS position
+  go to all your contacts (end-to-end encrypted, up to **10 hops**) and to the Nearby room. Receivers get a loud
+  full-screen alert and a card with the distance and an arrow towards you. One SOS per minute.
+- **Share location and Find**: in a chat, + → Location: send your position once, or share it live for 15 minutes
+  or 1 hour (an update at most every 30 s). Friends open **Find**: a compass arrow, the distance and how old the
+  last update is, with no map tiles or internet. "Open in maps app" hands the coordinates to an offline map app.
+- **Reply, reactions and Seen**: swipe a message right (or long-press) to reply with a quote; six emoji
+  reactions; blue ✓✓ when a 1:1 message was seen. Read receipts can be turned off (then you don't see others' either).
+- **Edit and delete for everyone** within 15 minutes. The change travels through the mesh and is only applied
+  when it is signed by the same person who sent the message.
+- **Walkie-talkie**: hold "Hold to talk" in a chat to speak live to members in direct range; everyone sees who is talking.
+- **Network screen** (Nearby → Network): phones in direct range, messages relayed for others (today and total),
+  your messages waiting for a path, and average hops. Every message has **Info** (long-press): sent, delivered,
+  seen and "via N hops".
+- **Battery saver**: searches for new phones 20 s out of every 2 minutes instead of all the time.
+- Upgrading from 1.0 keeps all chats (database migration, tested by installing 1.0.0 and upgrading on CI).
+
 ## What it is
 
 Nearchat turns the phones around you into a small private network. Messages go straight to a friend's
@@ -24,6 +43,10 @@ on hikes, on campus, in a building with no signal, or when the network is down.
   means the recipient's phone confirmed it.
 - **Calls and big files need direct range.** Voice calls and files over 5 MB only work between two phones
   close to each other. Through the mesh, files are capped at 5 MB and sent in chunks.
+- **GPS indoors and the compass.** GPS works offline but needs open sky; indoors a fix can take minutes or never
+  come (an SOS then goes without a location after 20 s and says so). The compass arrow is thrown off by metal,
+  magnets and phone cases; moving the phone in a figure 8 recalibrates it. Distances are as good as both GPS fixes.
+- **Walkie-talkie and calls are direct-range only**, and an SOS still needs a chain of Nearchat phones to reach anyone.
 - **The Nearby room is public.** It is not encrypted; anyone in range can read it.
 - Relays see some metadata (see below). Battery use goes up while "Stay reachable" is on.
 
@@ -87,6 +110,8 @@ on hikes, on campus, in a building with no signal, or when the network is down.
 | Signatures | Ed25519 over the header and ciphertext (everything except the TTL, which relays decrement) |
 | Verification | QR code holds name, both public keys and a fingerprint; scanning marks the contact Verified |
 | Calls | 16 kHz PCM over a Nearby stream, encrypted with AES-CTR under a per-call key sent in the encrypted offer |
+| SOS | Same envelope format, sent once per contact (encrypted) and once to the public room (signed, readable by all), TTL 10 |
+| Edits and deletes | Accepted only if the change is signed by the original sender and made within 15 minutes (2 min clock skew allowed) |
 | Direct files | Encrypted with a random AES-GCM key sent as a Nearby FILE payload; the key travels in an encrypted offer |
 
 **Envelope** (binary): `version · kind · id(16) · from(16) · to(16) · ttl · createdAt · body · signature(64)`.
@@ -105,7 +130,8 @@ until you scan each other's codes. There is no forward secrecy for the recipient
 |---|---|
 | Nearby devices: `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT` (Android 12+) | Find, be found by and connect to Nearchat phones |
 | `NEARBY_WIFI_DEVICES` (Android 13+) | Faster Wi-Fi Direct links; marked `neverForLocation` |
-| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Google Nearby Connections refuses to scan without location access (on every Android version). Nearchat never reads or stores your location |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Nearby Connections refuses to scan without it. Since 1.1 the GPS is also **read**, but only when you send an SOS, share your location, or have a Find screen or SOS card open (to point the arrow). It is sent only to the chat you choose, never stored elsewhere |
+| `FOREGROUND_SERVICE_LOCATION` | Keeps a live location share you started running while the phone is in your pocket; only during the share |
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE` | Wi-Fi Direct/hotspot upgrades made by Nearby Connections |
 | `RECORD_AUDIO` | Voice notes and calls, only while recording or in a call |
 | `CAMERA` | Scanning QR codes |

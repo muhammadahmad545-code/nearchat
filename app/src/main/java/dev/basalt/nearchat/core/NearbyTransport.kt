@@ -42,6 +42,8 @@ class NearbyTransport(context: Context, private val listener: TransportListener)
         const val FRAME_ENVELOPE = 1
         const val FRAME_HELLO = 2
         private const val TAG = "NearchatTransport"
+        const val SAVER_SCAN_MS = 20_000L
+        const val SAVER_PAUSE_MS = 100_000L
     }
 
     private val client: ConnectionsClient = Nearby.getConnectionsClient(context)
@@ -55,21 +57,58 @@ class NearbyTransport(context: Context, private val listener: TransportListener)
 
     fun connectedEndpoints(): Set<String> = connected.toSet()
 
-    fun start(endpointName: String) {
+    @Volatile private var discovering = false
+    @Volatile private var saver = false
+
+    /** Battery saver: search for new phones 20 s out of every 2 min; links and relaying stay up. */
+    private val cycle = object : Runnable {
+        override fun run() {
+            if (!running || !saver) return
+            if (discovering) {
+                try { client.stopDiscovery() } catch (_: Exception) {}
+                discovering = false
+                main.postDelayed(this, SAVER_PAUSE_MS)
+            } else {
+                discover()
+                main.postDelayed(this, SAVER_SCAN_MS)
+            }
+        }
+    }
+
+    fun start(endpointName: String, batterySaver: Boolean = false) {
         if (running) return
         running = true
         myName = endpointName
-        val strategy = Strategy.P2P_CLUSTER
-        client.startAdvertising(endpointName, SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(strategy).build())
+        client.startAdvertising(endpointName, SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
             .addOnFailureListener { e -> Log.w(TAG, "advertising failed", e); listener.onStatus("Could not advertise: ${e.message}") }
-        client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
+        discover()
+        setBatterySaver(batterySaver)
+    }
+
+    fun setBatterySaver(on: Boolean) {
+        saver = on
+        main.removeCallbacks(cycle)
+        if (!running) return
+        if (!discovering) discover()
+        if (on) main.postDelayed(cycle, SAVER_SCAN_MS)
+    }
+
+    private fun discover() {
+        discovering = true
+        client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
             .addOnSuccessListener { listener.onStatus("") }
-            .addOnFailureListener { e -> Log.w(TAG, "discovery failed", e); listener.onStatus("Could not search for phones: ${e.message}") }
+            .addOnFailureListener { e ->
+                discovering = false
+                Log.w(TAG, "discovery failed", e)
+                listener.onStatus("Could not search for phones: ${e.message}")
+            }
     }
 
     fun stop() {
         if (!running) return
         running = false
+        main.removeCallbacks(cycle)
+        discovering = false
         try {
             client.stopAdvertising()
             client.stopDiscovery()

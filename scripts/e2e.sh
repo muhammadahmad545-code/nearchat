@@ -9,6 +9,7 @@ swipe_up() {
 }
 swipe_to() { for i in 1 2 3 4 5 6 7 8; do has_text "$1" && return 0; swipe_up; done; has_text "$1"; }
 relaunch() { adb shell am force-stop "$PKG"; sleep 2; launch; wait_for "Chats" 20; sleep 2; }
+long_press() { local xy; dump; xy=$(_find contains "$1"); [ -n "$xy" ] && adb shell input swipe $xy $xy ${2:-900} && echo "long-pressed '$1' at $xy"; }
 svc_running() { adb shell dumpsys activity services "$PKG" | grep -q "MeshService"; }
 
 # --- Profile and your QR code -----------------------------------------------------------------
@@ -42,6 +43,90 @@ expect "Hello everyone" 10 "message shows in the Nearby room"
 shot e2e-room
 back; sleep 1
 has_text "Nearby room" || back
+
+# --- 1.1: replies, reactions, edit/delete and info in the Nearby room --------------------------------
+adb shell am start -a android.intent.action.VIEW -d nearchat://room -n "$PKG/.MainActivity" >/dev/null; sleep 4
+long_press "Hello everyone"; sleep 2
+expect "React 👍" 5 "long-press opens the reaction row"
+expect "Reply" 3 "long-press offers Reply"
+tap_text "Reply"; sleep 2
+expect "Replying to yourself" 5 "reply bar shows the quoted message"
+tap_class EditText 0; type_text "Me too"
+tap_text "Send"; sleep 3
+hide_keyboard
+expect "Me too" 10 "reply is posted"
+expect "Ava Test: Hello everyone" 5 "reply shows the quoted preview"
+long_press "Me too"; sleep 2
+tap_text "React 👍"; sleep 2
+expect "👍 1" 5 "reaction shows under the message"
+shot e2e-reply-react
+long_press "Hello everyone"; sleep 2
+tap_text "Info"; sleep 2
+expect "Message info" 5 "message info opens"
+expect "Hops" 3 "message info shows hops"
+shot e2e-info
+tap_text "OK"; sleep 1
+long_press "Me too"; sleep 2
+tap_text "Edit"; sleep 2
+expect "Editing message" 5 "edit mode opens with the message"
+tap_text "Cancel reply"; sleep 1
+hide_keyboard
+long_press "Me too"; sleep 2
+tap_text "Delete for everyone"; sleep 3
+expect "Message deleted" 5 "delete for everyone replaces the message"
+# Location sheet options (in the public room it warns that the location is public)
+tap_text "Attach"; sleep 1
+tap_text "Location"; sleep 2
+expect "Send current location" 5 "location sheet offers a one-off share"
+expect "Share live for 15 min" 3 "location sheet offers 15 min live sharing"
+expect "Share live for 1 hour" 3 "location sheet offers 1 hour live sharing"
+expect "everyone in range will see" 3 "location sheet warns the room is public"
+shot e2e-location-sheet
+tap_text "Cancel"; sleep 1
+alive || fail "app died in the Nearby room"
+
+# --- 1.1: SOS hold, cancel, send and rate limit ---------------------------------------------------------
+relaunch
+tap_text "SOS"; sleep 3
+expect "Hold for 3 seconds" 10 "SOS screen asks for a 3-second hold"
+shot e2e-sos
+tap_text "Cancel"; sleep 2
+expect "No chats yet" 5 "Cancel leaves the SOS screen without sending"
+tap_text "SOS"; sleep 3
+dump; XY=$(_find contains "Hold for 3 seconds to send SOS")
+[ -n "$XY" ] && adb shell input swipe $XY $XY 3600
+expect "SOS sent" 40 "holding 3 seconds sends the SOS"
+shot e2e-sos-sent
+tap_text "Done"; sleep 2
+tap_text "SOS"; sleep 3
+expect "You sent an SOS recently" 5 "SOS is limited to one per minute"
+tap_text "Cancel"; sleep 2
+adb shell am start -a android.intent.action.VIEW -d nearchat://room -n "$PKG/.MainActivity" >/dev/null; sleep 4
+expect "Your SOS" 10 "the SOS shows in the Nearby room"
+shot e2e-sos-room
+
+# --- 1.1: Network screen and battery saver ----------------------------------------------------------------
+relaunch
+tap_text "Nearby"; sleep 3
+tap_text "Network"; sleep 3
+expect "Relayed today" 5 "Network screen shows relayed counts"
+expect "Waiting for a path" 3 "Network screen shows waiting messages"
+expect "In direct range" 3 "Network screen shows phones in range"
+shot e2e-network
+tap_text "Battery saver"; sleep 2
+expect "searching 20 s every 2 min" 5 "battery saver turns on"
+tap_text "Battery saver"; sleep 2
+expect "searching all the time" 5 "battery saver turns off"
+back
+
+# --- 1.1: read receipts toggle ------------------------------------------------------------------------------
+relaunch
+tap_text "Settings"; sleep 2
+swipe_to "Read receipts"
+tap_text "Read receipts"; sleep 2
+expect "you neither send nor see" 5 "read receipts can be turned off"
+tap_text "Read receipts"; sleep 2
+expect "you send and see" 5 "read receipts turn back on"
 
 # --- Group validation ---------------------------------------------------------------------------
 relaunch
@@ -94,7 +179,7 @@ if svc_running; then pass "tile turns reachability back on"; else fail "tile did
 
 # --- Launcher shortcuts and deep links -------------------------------------------------------------
 SC=$(adb shell dumpsys shortcut | grep -A60 "Package: $PKG")
-for id in new_chat scan_qr nearby_room; do
+for id in new_chat scan_qr nearby_room sos; do
   if echo "$SC" | grep -q "id=$id"; then pass "launcher shortcut $id is registered"; else fail "launcher shortcut $id missing"; fi
 done
 adb shell am start -a android.intent.action.VIEW -d nearchat://room -n "$PKG/.MainActivity" >/dev/null; sleep 4
@@ -109,3 +194,34 @@ expect "Ava Test" 10 "profile persists after relaunch"
 tap_text "Chats"; sleep 2
 shot e2e-chats
 alive || fail "app is not running at the end"
+
+# --- Upgrade from the released 1.0.0 keeps data (Room migration 1 -> 2) ----------------------------------
+OLD=$(ls old/*-x86_64.apk 2>/dev/null | head -1)
+if [ -n "$OLD" ]; then
+  NEW=$(ls dist/*-x86_64.apk | head -1)
+  adb uninstall "$PKG" >/dev/null
+  if adb install -g "$OLD" >/dev/null; then
+    launch; wait_for "Skip" 20; tap_text "Skip"; sleep 2
+    source scripts/after-intro.sh
+    wait_for "Chats" 20
+    adb shell am start -a android.intent.action.VIEW -d nearchat://room -n "$PKG/.MainActivity" >/dev/null; sleep 4
+    tap_class EditText 0; type_text "From version one"; tap_text "Send"; sleep 3; hide_keyboard
+    expect "From version one" 10 "1.0.0 posts a message before the upgrade"
+    adb shell am force-stop "$PKG"
+    if adb install -r -g "$NEW"; then
+      launch; wait_for "Chats" 20
+      adb shell am start -a android.intent.action.VIEW -d nearchat://room -n "$PKG/.MainActivity" >/dev/null; sleep 4
+      expect "From version one" 10 "upgrade from 1.0.0 keeps messages (database migration)"
+      shot e2e-upgraded
+      relaunch
+      tap_text "Settings"; sleep 2
+      expect "Ava Test" 10 "upgrade from 1.0.0 keeps the profile and keys"
+    else
+      fail "could not install the new APK over 1.0.0 (signing key mismatch?)"
+    fi
+  else
+    echo "could not install 1.0.0; skipping the upgrade test"
+  fi
+else
+  echo "no 1.0.0 APK downloaded; skipping the upgrade test"
+fi

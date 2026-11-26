@@ -17,6 +17,7 @@ import dev.basalt.nearchat.data.ContactRequest
 import dev.basalt.nearchat.data.Message
 import dev.basalt.nearchat.data.MsgKind
 import dev.basalt.nearchat.data.MsgStatus
+import dev.basalt.nearchat.data.SharedLocation
 import dev.basalt.nearchat.mesh.Crypto
 import dev.basalt.nearchat.mesh.Envelope
 import dev.basalt.nearchat.mesh.Incoming
@@ -155,7 +156,7 @@ object Mesh : TransportListener, NodeListener {
         n.router.prune()
         val t = transport ?: NearbyTransport(ctx, this).also { transport = it }
         try {
-            t.start(n.identity.hash)
+            t.start(n.identity.hash, Prefs.batterySaver.value)
             running.value = true
             status.value = ""
         } catch (e: Exception) {
@@ -203,7 +204,19 @@ object Mesh : TransportListener, NodeListener {
         status.value = text
     }
 
-    override fun onStream(endpoint: String, input: InputStream) = Calls.onStream(endpoint, input)
+    override fun onStream(endpoint: String, input: InputStream) {
+        if (Calls.owns(endpoint)) Calls.onStream(endpoint, input) else Talkie.onStream(endpoint, input)
+    }
+
+    fun setBatterySaver(on: Boolean) {
+        Prefs.setBatterySaver(on)
+        transport?.setBatterySaver(on)
+    }
+
+    /** Own messages still waiting in the mesh for a path. */
+    fun waitingCount(): Int = node?.router?.ownWaiting() ?: 0
+
+    fun queuedCount(): Int = node?.router?.queuedIds()?.size ?: 0
 
     override fun onFileReceived(endpoint: String, payloadId: Long, file: ParcelFileDescriptor) {
         scope.launch(serial) {
@@ -254,8 +267,13 @@ object Mesh : TransportListener, NodeListener {
         scope.launch(serial) { db.chats().raiseStatus(msg, MsgStatus.SENT) }
     }
 
-    override fun onDelivered(id: String) {
-        scope.launch(serial) { db.chats().raiseStatus(id, MsgStatus.DELIVERED) }
+    override fun onDelivered(id: String, hops: Int) {
+        val msg = chunkOwner[id] ?: id
+        scope.launch(serial) { db.chats().delivered(msg, System.currentTimeMillis(), hops) }
+    }
+
+    override fun onRelayed() {
+        Prefs.countRelay()
     }
 
     override fun onMessage(m: Incoming): Boolean {
@@ -282,11 +300,81 @@ object Mesh : TransportListener, NodeListener {
             Protocol.TEXT -> {
                 val chatId = chatFor(m, name) ?: return
                 if (m.scope == Scope.Direct && o.has("d")) syncDisappear(chatId, o.optLong("d"), name)
-                receiveMessage(chatId, m, name, MsgKind.TEXT, o.optString("b").take(10_000))
+                receiveMessage(
+                    chatId, m, name, MsgKind.TEXT, o.optString("b").take(10_000),
+                    replyTo = o.optString("r").ifEmpty { null }, replyPreview = o.optString("rp").ifEmpty { null }?.take(120), o = o,
+                )
             }
             Protocol.PUBLIC -> {
                 ensurePublicChat()
-                receiveMessage(PUBLIC_CHAT, m, name, MsgKind.TEXT, o.optString("b").take(2_000))
+                receiveMessage(
+                    PUBLIC_CHAT, m, name, MsgKind.TEXT, o.optString("b").take(2_000),
+                    replyTo = o.optString("r").ifEmpty { null }, replyPreview = o.optString("rp").ifEmpty { null }?.take(120), o = o,
+                )
+            }
+            Protocol.REACT -> {
+                val target = targetFor(m, o) ?: return
+                db.chats().setReactions(target.id, Reactions.apply(target.reactions, m.senderHash, o.optString("e")))
+            }
+            Protocol.EDIT -> {
+                val target = targetFor(m, o) ?: return
+                if (target.deleted || !MessageOps.acceptChange(target.senderHash, target.createdAt, m.senderHash, m.createdAt)) return
+                db.chats().edit(target.id, o.optString("b").take(10_000))
+            }
+            Protocol.DELETE -> {
+                val target = targetFor(m, o) ?: return
+                if (!MessageOps.acceptChange(target.senderHash, target.createdAt, m.senderHash, m.createdAt)) return
+                target.filePath?.let { File(it).delete() }
+                db.chats().markDeleted(target.id)
+                refreshPreview(target.chatId)
+            }
+            Protocol.SEEN -> {
+                if (m.scope != Scope.Direct || !Receipts.shouldApply(Prefs.readReceipts.value, true)) return
+                val ids = o.optJSONArray("ids") ?: return
+                db.chats().seen(m.senderHash, (0 until minOf(ids.length(), 500)).map { ids.getString(it) }, System.currentTimeMillis())
+            }
+            Protocol.LOCATION -> {
+                val chatId = chatFor(m, name) ?: return
+                if (o.optBoolean("stop")) {
+                    db.chats().stopLocation(m.senderHash)
+                    db.chats().endLive(chatId, m.senderHash)
+                    systemMessage(chatId, "$name stopped sharing their location.")
+                    return
+                }
+                val lat = o.optDouble("lat", Double.NaN)
+                val lon = o.optDouble("lon", Double.NaN)
+                if (lat.isNaN() || lon.isNaN() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return
+                val until = o.optLong("until", 0)
+                val sid = o.optString("sid").ifEmpty { m.id }
+                db.chats().upsertLocation(
+                    SharedLocation(m.senderHash, name, lat, lon, o.optDouble("acc", 0.0), o.optLong("at", m.createdAt), until),
+                )
+                // One chat entry per share; live updates only move the pin.
+                receiveMessage(
+                    chatId, m, name, MsgKind.LOCATION, if (until > 0) "Live location" else "Location", id = sid,
+                    lat = lat, lon = lon, extra = JSONObject().put("acc", o.optDouble("acc", 0.0)).put("until", until).toString(), o = o,
+                )
+            }
+            Protocol.SOS -> {
+                val chatId = chatFor(m, name) ?: return
+                val lat = o.optDouble("lat", Double.NaN).takeUnless { it.isNaN() }
+                val lon = o.optDouble("lon", Double.NaN).takeUnless { it.isNaN() }
+                val note = o.optString("note").take(140)
+                val sid = o.optString("sid").ifEmpty { m.id }
+                val id = if (chatId == PUBLIC_CHAT) "$sid-p" else sid
+                if (lat != null && lon != null) {
+                    db.chats().upsertLocation(SharedLocation(m.senderHash, name, lat, lon, o.optDouble("acc", 0.0), m.createdAt, 0))
+                }
+                val fresh = db.chats().message(id) == null
+                receiveMessage(
+                    chatId, m, name, MsgKind.SOS, note, id = id, lat = lat, lon = lon,
+                    extra = JSONObject().put("acc", o.optDouble("acc", 0.0)).put("gps", lat != null).toString(), o = o, quiet = true,
+                )
+                if (fresh && sosNotified.add(sid)) Notifier.sos(chatId, name, note, lat != null)
+            }
+            Protocol.PTT -> {
+                val chatId = chatFor(m, name) ?: return
+                Talkie.onSignal(chatId, m.senderHash, name, o)
             }
             Protocol.REQUEST -> {
                 val existing = db.contacts().contact(m.senderHash)
@@ -396,28 +484,63 @@ object Mesh : TransportListener, NodeListener {
     private suspend fun receiveMessage(
         chatId: String, m: Incoming, name: String, kind: Int, body: String, id: String = m.id,
         file: File? = null, fileName: String? = null, mime: String? = null,
+        replyTo: String? = null, replyPreview: String? = null, lat: Double? = null, lon: Double? = null,
+        extra: String? = null, o: JSONObject? = null, quiet: Boolean = false,
     ) {
         storeIncoming(
             Message(
                 id = id, chatId = chatId, senderHash = m.senderHash, senderName = name, outgoing = false, kind = kind,
                 body = body, createdAt = m.createdAt, status = MsgStatus.RECEIVED, filePath = file?.absolutePath,
                 fileName = fileName, fileSize = file?.length() ?: 0, mime = mime, expiresAt = expiryFor(chatId),
+                replyTo = replyTo, replyPreview = replyPreview, lat = lat, lon = lon, extra = extra,
+                hops = hopsFor(o?.optInt("h0", Envelope.DEFAULT_TTL) ?: Envelope.DEFAULT_TTL, m.ttl),
+                reported = !Prefs.readReceipts.value || m.scope != Scope.Direct,
             ),
+            quiet,
         )
     }
 
-    private suspend fun storeIncoming(msg: Message) {
-        if (db.chats().insert(msg) == -1L) return
+    /** The message an edit/reaction/delete refers to, if it belongs to the chat the change came from. */
+    private suspend fun targetFor(m: Incoming, o: JSONObject): Message? {
+        val target = db.chats().message(o.optString("m")) ?: return null
+        val expected = when (m.scope) {
+            Scope.Direct -> m.senderHash
+            Scope.Group -> m.to
+            Scope.Public -> PUBLIC_CHAT
+        }
+        return target.takeIf { it.chatId == expected }
+    }
+
+    private suspend fun refreshPreview(chatId: String) {
+        val last = db.chats().lastMessage(chatId)
+        db.chats().touch(chatId, last?.createdAt ?: 0, last?.let { preview(it) } ?: "", 0)
+    }
+
+    private val sosNotified = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private suspend fun storeIncoming(msg: Message, quiet: Boolean = false) {
+        if (db.chats().insert(msg) == -1L) {
+            // A live location update: keep one entry, move its pin.
+            if (msg.kind == MsgKind.LOCATION && msg.lat != null && msg.lon != null) db.chats().moveLocation(msg.id, msg.lat, msg.lon, msg.extra)
+            return
+        }
         val viewing = openChat == msg.chatId
         db.chats().touch(msg.chatId, maxOf(msg.createdAt, System.currentTimeMillis()), preview(msg), if (viewing || msg.chatId == PUBLIC_CHAT) 0 else 1)
-        if (!viewing && msg.chatId != PUBLIC_CHAT) {
+        if (!viewing && !quiet && msg.chatId != PUBLIC_CHAT) {
             val chat = db.chats().chat(msg.chatId)
             val title = if (chat?.type == ChatType.GROUP) "${msg.senderName} · ${chat.title}" else (chat?.title ?: msg.senderName)
             Notifier.message(msg.chatId, title, preview(msg))
         }
     }
 
-    fun preview(m: Message): String = when (m.kind) {
+    fun preview(m: Message): String = when {
+        m.deleted -> MessageOps.DELETED_TEXT
+        else -> previewKind(m)
+    }
+
+    private fun previewKind(m: Message): String = when (m.kind) {
+        MsgKind.LOCATION -> if (m.body == "Live location") "Live location" else "Location"
+        MsgKind.SOS -> "SOS alert" + if (m.body.isNotEmpty()) ": ${m.body}" else ""
         MsgKind.IMAGE -> "Photo"
         MsgKind.VOICE -> "Voice note"
         MsgKind.FILE -> "File: ${m.fileName ?: "file"}"
@@ -478,19 +601,23 @@ object Mesh : TransportListener, NodeListener {
         requireNode().sendDirect(Protocol.unb64(c.xPub), Protocol.unb64(c.edPub), payload, id)
 
     /** Send a text to a chat. Returns an error to show, or null. */
-    suspend fun sendText(chatId: String, text: String): String? = withContext(serial) {
+    suspend fun sendText(chatId: String, text: String, replyTo: Message? = null): String? = withContext(serial) {
         val body = text.trim()
         if (body.isEmpty()) return@withContext null
         val chat = db.chats().chat(chatId) ?: return@withContext "This chat no longer exists."
         val id = Crypto.randomId()
         val now = System.currentTimeMillis()
+        val rp = replyTo?.let { quoteOf(it) }
+        val r = replyTo?.id
         val payload = when (chat.type) {
-            ChatType.PUBLIC -> Protocol.obj(Protocol.PUBLIC, "n" to myName(), "b" to body.take(2_000))
-            ChatType.DIRECT -> Protocol.obj(Protocol.TEXT, "n" to myName(), "b" to body, "d" to chat.disappearSeconds)
-            else -> Protocol.obj(Protocol.TEXT, "n" to myName(), "b" to body)
+            ChatType.PUBLIC -> Protocol.obj(Protocol.PUBLIC, "n" to myName(), "b" to body.take(2_000), "r" to r, "rp" to rp)
+            ChatType.DIRECT -> Protocol.obj(Protocol.TEXT, "n" to myName(), "b" to body, "d" to chat.disappearSeconds, "r" to r, "rp" to rp)
+            else -> Protocol.obj(Protocol.TEXT, "n" to myName(), "b" to body, "r" to r, "rp" to rp)
         }
         val me = KeyVault.load()?.hash ?: ""
-        db.chats().insert(Message(id, chatId, me, myName(), true, MsgKind.TEXT, body, now, MsgStatus.SENDING, expiresAt = expiryFor(chatId)))
+        db.chats().insert(
+            Message(id, chatId, me, myName(), true, MsgKind.TEXT, body, now, MsgStatus.SENDING, expiresAt = expiryFor(chatId), replyTo = r, replyPreview = rp),
+        )
         db.chats().touch(chatId, now, body.take(120), 0)
         try {
             when (chat.type) {
@@ -618,6 +745,154 @@ object Mesh : TransportListener, NodeListener {
 
     fun sendStream(endpoint: String, pfd: ParcelFileDescriptor) {
         transport?.sendStream(endpoint, pfd)
+    }
+
+    // ---- 1.1: replies, reactions, edits, receipts, location, SOS, push-to-talk ---------------
+
+    /** Short quote shown above a reply: "Name: text". */
+    fun quoteOf(m: Message): String = "${if (m.outgoing) myName() else m.senderName}: ${preview(m)}".take(120)
+
+    /** Send a small control envelope to everyone in a chat. */
+    private suspend fun sendToChat(chat: Chat, payload: ByteArray, id: String = Crypto.randomId(), ttl: Int = Envelope.DEFAULT_TTL) {
+        when (chat.type) {
+            ChatType.PUBLIC -> requireNode().sendPublic(payload, id, ttl)
+            ChatType.GROUP -> requireNode().sendGroup(chat.id, payload, id, ttl)
+            else -> {
+                val c = db.contacts().contact(chat.id) ?: return
+                requireNode().sendDirect(Protocol.unb64(c.xPub), Protocol.unb64(c.edPub), payload, id, ttl)
+            }
+        }
+    }
+
+    suspend fun react(m: Message, emoji: String) = withContext(serial) {
+        val chat = db.chats().chat(m.chatId) ?: return@withContext
+        val me = KeyVault.load()?.hash ?: return@withContext
+        val now = if (Reactions.mine(m.reactions, me) == emoji) "" else emoji
+        db.chats().setReactions(m.id, Reactions.apply(m.reactions, me, now))
+        try { sendToChat(chat, Protocol.obj(Protocol.REACT, "n" to myName(), "m" to m.id, "e" to now)) } catch (_: Exception) {}
+    }
+
+    /** Edit your own message within 15 minutes. Returns an error to show, or null. */
+    suspend fun editMessage(m: Message, text: String): String? = withContext(serial) {
+        val body = text.trim()
+        if (body.isEmpty() || body == m.body) return@withContext null
+        if (!m.outgoing || m.kind != MsgKind.TEXT || m.deleted) return@withContext "Only your own text messages can be edited."
+        if (!MessageOps.canEditOwn(m.createdAt, System.currentTimeMillis())) return@withContext "Messages can only be edited for 15 minutes."
+        val chat = db.chats().chat(m.chatId) ?: return@withContext null
+        db.chats().edit(m.id, body)
+        refreshPreview(m.chatId)
+        try { sendToChat(chat, Protocol.obj(Protocol.EDIT, "n" to myName(), "m" to m.id, "b" to body)); null } catch (e: Exception) { e.message }
+    }
+
+    /** Delete your own message for everyone within 15 minutes. Returns an error to show, or null. */
+    suspend fun deleteForEveryone(m: Message): String? = withContext(serial) {
+        if (!m.outgoing || m.deleted) return@withContext "Only your own messages can be deleted for everyone."
+        if (!MessageOps.canEditOwn(m.createdAt, System.currentTimeMillis())) return@withContext "Messages can only be deleted for everyone for 15 minutes."
+        val chat = db.chats().chat(m.chatId) ?: return@withContext null
+        m.filePath?.let { File(it).delete() }
+        db.chats().markDeleted(m.id)
+        refreshPreview(m.chatId)
+        try { sendToChat(chat, Protocol.obj(Protocol.DELETE, "n" to myName(), "m" to m.id)); null } catch (e: Exception) { e.message }
+    }
+
+    /** Tell the other person which messages were seen, if read receipts are on. */
+    suspend fun sendSeen(chatId: String) = withContext(serial) {
+        val chat = db.chats().chat(chatId) ?: return@withContext
+        val ids = Receipts.shouldSend(Prefs.readReceipts.value, chat.type == ChatType.DIRECT, db.chats().unreported(chatId))
+        if (ids.isEmpty()) return@withContext
+        db.chats().markReported(ids)
+        try { sendToChat(chat, Protocol.obj(Protocol.SEEN, "ids" to JSONArray(ids.takeLast(200)))) } catch (_: Exception) {}
+    }
+
+    /** Share a position once ([until] = 0) or as one update of a live share. */
+    suspend fun sendLocation(chatId: String, fix: Fix, until: Long = 0): String? = withContext(serial) {
+        val chat = db.chats().chat(chatId) ?: return@withContext "This chat no longer exists."
+        val me = KeyVault.load()?.hash ?: return@withContext null
+        val sid = if (until > 0) liveIds.getOrPut(chatId) { Crypto.randomId() } else Crypto.randomId()
+        val extra = JSONObject().put("acc", fix.accuracy).put("until", until).toString()
+        val msg = Message(
+            sid, chatId, me, myName(), true, MsgKind.LOCATION, if (until > 0) "Live location" else "Location", System.currentTimeMillis(),
+            MsgStatus.SENDING, lat = fix.lat, lon = fix.lon, extra = extra, expiresAt = expiryFor(chatId),
+        )
+        if (db.chats().insert(msg) == -1L) db.chats().moveLocation(sid, fix.lat, fix.lon, extra)
+        else db.chats().touch(chatId, msg.createdAt, preview(msg), 0)
+        try {
+            sendToChat(
+                chat,
+                Protocol.obj(
+                    Protocol.LOCATION, "n" to myName(), "lat" to fix.lat, "lon" to fix.lon, "acc" to fix.accuracy, "at" to fix.at,
+                    "until" to until, "sid" to sid,
+                ),
+                id = if (until > 0) Crypto.randomId() else sid,
+            )
+            null
+        } catch (e: Exception) {
+            e.message
+        }
+    }
+
+    private val liveIds = ConcurrentHashMap<String, String>()
+
+    suspend fun sendLocationStop(chatId: String) = withContext(serial) {
+        val chat = db.chats().chat(chatId) ?: return@withContext
+        liveIds.remove(chatId)?.let { db.chats().moveLocation(it, null, null, JSONObject().put("until", -1).toString()) }
+        db.chats().endLive(chatId, KeyVault.load()?.hash ?: "")
+        systemMessage(chatId, "You stopped sharing your location.")
+        try { sendToChat(chat, Protocol.obj(Protocol.LOCATION, "n" to myName(), "stop" to true)) } catch (_: Exception) {}
+    }
+
+    private val sosLimit = RateLimiter(Sos.MIN_INTERVAL_MS)
+
+    fun sosWaitSeconds(): Long = (sosLimit.waitMs(System.currentTimeMillis()) + 999) / 1000
+
+    /**
+     * Send an SOS to every contact (end-to-end encrypted, 10 hops) and to the Nearby room (public).
+     * Returns a summary or an error.
+     */
+    suspend fun sendSos(note: String, fix: Fix?): String = withContext(serial) {
+        if (!sosLimit.tryAcquire(System.currentTimeMillis())) return@withContext "You can send one SOS per minute. Wait ${sosWaitSeconds()} s."
+        val sid = Crypto.randomId()
+        val n = requireNode()
+        val payload = Protocol.obj(
+            Protocol.SOS, "n" to myName(), "note" to note.trim().take(140), "sid" to sid, "h0" to Sos.TTL,
+            "lat" to fix?.lat, "lon" to fix?.lon, "acc" to fix?.accuracy,
+        )
+        val contacts = db.contacts().all()
+        contacts.forEach { c ->
+            try { n.sendDirect(Protocol.unb64(c.xPub), Protocol.unb64(c.edPub), payload, ttl = Sos.TTL) } catch (_: Exception) {}
+        }
+        try { n.sendPublic(payload, ttl = Sos.TTL) } catch (_: Exception) {}
+        ensurePublicChat()
+        val me = n.identity.hash
+        val extra = JSONObject().put("acc", fix?.accuracy ?: 0.0).put("gps", fix != null).toString()
+        db.chats().insert(
+            Message("$sid-p", PUBLIC_CHAT, me, myName(), true, MsgKind.SOS, note.trim().take(140), System.currentTimeMillis(), MsgStatus.SENDING,
+                lat = fix?.lat, lon = fix?.lon, extra = extra),
+        )
+        val where = if (fix != null) "with your location" else "without a location (no GPS fix within 20 s)"
+        "SOS sent $where to ${contacts.size} contact${if (contacts.size == 1) "" else "s"} and the Nearby room."
+    }
+
+    suspend fun sendPtt(chatId: String, o: JSONObject) = withContext(serial) {
+        val chat = db.chats().chat(chatId) ?: return@withContext
+        o.put("t", Protocol.PTT).put("n", myName())
+        try { sendToChat(chat, o.toString().toByteArray()) } catch (_: Exception) {}
+    }
+
+    /** Key hashes of the other people in a chat. */
+    suspend fun memberHashes(chatId: String): List<String> = withContext(serial) {
+        val chat = db.chats().chat(chatId) ?: return@withContext emptyList()
+        val me = KeyVault.load()?.hash
+        when (chat.type) {
+            ChatType.DIRECT -> listOf(chat.id)
+            ChatType.GROUP -> try {
+                val a = JSONArray(chat.members ?: "[]")
+                (0 until a.length()).map { a.getJSONObject(it).optString("h") }.filter { it.isNotEmpty() && it != me }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            else -> emptyList()
+        }
     }
 
     // ---- contacts and groups ---------------------------------------------------------------

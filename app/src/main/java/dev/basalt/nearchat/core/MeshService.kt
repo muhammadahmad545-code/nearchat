@@ -58,13 +58,21 @@ class MeshService : Service() {
             requestTileUpdate()
             return START_NOT_STICKY
         }
-        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        val base = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        // While live location sharing runs, also declare the location type so GPS keeps working in the background.
+        val withLocation = if (Build.VERSION.SDK_INT >= 29 && LiveShare.isActive() && Locator.hasPermission(this)) {
+            base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else base
         try {
-            ServiceCompat.startForeground(this, Notifier.SERVICE_ID, Notifier.serviceNotification(this, Mesh.connectedCount.value), type)
+            ServiceCompat.startForeground(this, Notifier.SERVICE_ID, Notifier.serviceNotification(this, Mesh.connectedCount.value), withLocation)
         } catch (e: Exception) {
-            Log.w(TAG, "startForeground failed", e)
-            stopSelf()
-            return START_NOT_STICKY
+            try {
+                ServiceCompat.startForeground(this, Notifier.SERVICE_ID, Notifier.serviceNotification(this, Mesh.connectedCount.value), base)
+            } catch (e2: Exception) {
+                Log.w(TAG, "startForeground failed", e2)
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
         Mesh.acquire("service")
         if (watcher == null) {

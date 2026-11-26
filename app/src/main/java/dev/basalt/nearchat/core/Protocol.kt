@@ -14,6 +14,13 @@ object Protocol {
     const val GROUP_INVITE = "ginv"
     const val CALL = "call"
     const val PUBLIC = "pub"
+    const val REACT = "react"
+    const val EDIT = "edit"
+    const val DELETE = "del"
+    const val SEEN = "seen"
+    const val LOCATION = "loc"
+    const val SOS = "sos"
+    const val PTT = "ptt"
 
     /** Mesh file transfers are split into chunks that fit one radio frame. */
     const val CHUNK_SIZE = 16 * 1024

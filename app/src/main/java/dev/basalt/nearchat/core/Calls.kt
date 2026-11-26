@@ -155,6 +155,9 @@ object Calls {
         }
     }
 
+    /** Is this endpoint the other side of a call in progress? */
+    fun owns(ep: String): Boolean = ep == endpoint && state.value.phase.let { it == CallPhase.Calling || it == CallPhase.Ringing || it == CallPhase.Connected }
+
     fun onStream(fromEndpoint: String, input: InputStream) {
         if (fromEndpoint != endpoint) {
             try { input.close() } catch (_: Exception) {}

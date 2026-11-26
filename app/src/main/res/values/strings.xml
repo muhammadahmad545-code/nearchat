@@ -4,4 +4,5 @@
     <string name="shortcut_new_chat">New chat</string>
     <string name="shortcut_scan">Scan QR</string>
     <string name="shortcut_room">Nearby room</string>
+    <string name="shortcut_sos">SOS alert</string>
 </resources>

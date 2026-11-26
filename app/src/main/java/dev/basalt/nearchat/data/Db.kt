@@ -1,7 +1,10 @@
 package dev.basalt.nearchat.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
@@ -54,6 +57,8 @@ object MsgKind {
     const val FILE = 2
     const val VOICE = 3
     const val SYSTEM = 4
+    const val LOCATION = 5
+    const val SOS = 6
 }
 
 object MsgStatus {
@@ -62,6 +67,7 @@ object MsgStatus {
     const val DELIVERED = 2
     const val RECEIVED = 3
     const val FAILED = 4
+    const val SEEN = 5
 }
 
 @Entity(tableName = "messages", indices = [Index("chatId"), Index("expiresAt")])
@@ -80,6 +86,36 @@ data class Message(
     val fileSize: Long = 0,
     val mime: String? = null,
     val expiresAt: Long? = null,
+    // ---- added in database version 2 (Nearchat 1.1) ----
+    val replyTo: String? = null,
+    val replyPreview: String? = null,
+    /** JSON object: sender key hash -> emoji. */
+    val reactions: String? = null,
+    @ColumnInfo(defaultValue = "0") val edited: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
+    val deliveredAt: Long? = null,
+    val seenAt: Long? = null,
+    /** Phones crossed: on received messages from the envelope, on sent ones from the ack. */
+    val hops: Int? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    /** SOS note, location accuracy and similar small extras (JSON). */
+    val extra: String? = null,
+    /** Incoming: we already sent a "seen" receipt for it. */
+    @ColumnInfo(defaultValue = "0") val reported: Boolean = false,
+)
+
+/** The latest live location a contact shares with us. */
+@Entity(tableName = "shared_locations")
+data class SharedLocation(
+    @PrimaryKey val hash: String,
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val accuracy: Double,
+    val at: Long,
+    /** Live sharing ends at this time; 0 for a one-off share. */
+    val until: Long,
 )
 
 @Entity(tableName = "requests")
@@ -153,6 +189,48 @@ interface ChatDao {
 
     @Query("SELECT COALESCE(SUM(unread), 0) FROM chats")
     fun totalUnread(): Flow<Int>
+
+    @Query("UPDATE messages SET reactions = :reactions WHERE id = :id")
+    suspend fun setReactions(id: String, reactions: String)
+
+    @Query("UPDATE messages SET body = :body, edited = 1 WHERE id = :id")
+    suspend fun edit(id: String, body: String)
+
+    @Query("UPDATE messages SET body = '', deleted = 1, filePath = NULL, reactions = NULL, lat = NULL, lon = NULL WHERE id = :id")
+    suspend fun markDeleted(id: String)
+
+    @Query("UPDATE messages SET status = 2, deliveredAt = :at, hops = :hops WHERE id = :id AND status < 2")
+    suspend fun delivered(id: String, at: Long, hops: Int)
+
+    @Query("UPDATE messages SET status = 5, seenAt = :at WHERE id IN (:ids) AND chatId = :chatId AND outgoing = 1")
+    suspend fun seen(chatId: String, ids: List<String>, at: Long)
+
+    @Query("SELECT id FROM messages WHERE chatId = :chatId AND outgoing = 0 AND reported = 0 AND kind != 4")
+    suspend fun unreported(chatId: String): List<String>
+
+    @Query("UPDATE messages SET reported = 1 WHERE id IN (:ids)")
+    suspend fun markReported(ids: List<String>)
+
+    @Query("SELECT AVG(hops) FROM messages WHERE outgoing = 1 AND hops IS NOT NULL")
+    fun averageHops(): Flow<Double?>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE outgoing = 1 AND status IN (2, 5)")
+    fun deliveredCount(): Flow<Int>
+
+    @Query("SELECT * FROM shared_locations WHERE hash = :hash")
+    fun sharedLocation(hash: String): Flow<SharedLocation?>
+
+    @Upsert
+    suspend fun upsertLocation(l: SharedLocation)
+
+    @Query("UPDATE shared_locations SET until = 0 WHERE hash = :hash")
+    suspend fun stopLocation(hash: String)
+
+    @Query("UPDATE messages SET lat = COALESCE(:lat, lat), lon = COALESCE(:lon, lon), extra = :extra WHERE id = :id")
+    suspend fun moveLocation(id: String, lat: Double?, lon: Double?, extra: String?)
+
+    @Query("UPDATE messages SET extra = '{\"until\":-1}' WHERE chatId = :chatId AND senderHash = :sender AND kind = 5 AND body = 'Live location'")
+    suspend fun endLive(chatId: String, sender: String)
 }
 
 @Dao
@@ -162,6 +240,9 @@ interface ContactDao {
 
     @Query("SELECT * FROM contacts WHERE hash = :hash")
     suspend fun contact(hash: String): Contact?
+
+    @Query("SELECT * FROM contacts")
+    suspend fun all(): List<Contact>
 
     @Upsert
     suspend fun upsert(c: Contact)
@@ -182,7 +263,7 @@ interface ContactDao {
     suspend fun deleteRequest(hash: String)
 }
 
-@Database(entities = [Contact::class, Chat::class, Message::class, ContactRequest::class], version = 1, exportSchema = false)
+@Database(entities = [Contact::class, Chat::class, Message::class, ContactRequest::class, SharedLocation::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun chats(): ChatDao
     abstract fun contacts(): ContactDao
@@ -191,7 +272,38 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var instance: AppDb? = null
 
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "nearchat.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "nearchat.db")
+                .addMigrations(Migrations.M1_2)
+                .build().also { instance = it }
+        }
+    }
+}
+
+/** Schema changes. Each keeps existing chats, contacts and messages. */
+object Migrations {
+    /** 1.0 -> 1.1: replies, reactions, edits, receipts, hops, locations and SOS. */
+    val V1_TO_V2 = listOf(
+        "ALTER TABLE messages ADD COLUMN replyTo TEXT",
+        "ALTER TABLE messages ADD COLUMN replyPreview TEXT",
+        "ALTER TABLE messages ADD COLUMN reactions TEXT",
+        "ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE messages ADD COLUMN deliveredAt INTEGER",
+        "ALTER TABLE messages ADD COLUMN seenAt INTEGER",
+        "ALTER TABLE messages ADD COLUMN hops INTEGER",
+        "ALTER TABLE messages ADD COLUMN lat REAL",
+        "ALTER TABLE messages ADD COLUMN lon REAL",
+        "ALTER TABLE messages ADD COLUMN extra TEXT",
+        "ALTER TABLE messages ADD COLUMN reported INTEGER NOT NULL DEFAULT 0",
+        // 1.0 had no "seen", so everything already received counts as reported.
+        "UPDATE messages SET reported = 1 WHERE outgoing = 0",
+        "CREATE TABLE IF NOT EXISTS `shared_locations` (`hash` TEXT NOT NULL, `name` TEXT NOT NULL, `lat` REAL NOT NULL, " +
+            "`lon` REAL NOT NULL, `accuracy` REAL NOT NULL, `at` INTEGER NOT NULL, `until` INTEGER NOT NULL, PRIMARY KEY(`hash`))",
+    )
+
+    val M1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            V1_TO_V2.forEach { db.execSQL(it) }
         }
     }
 }

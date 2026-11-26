@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,11 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.ShareLocation
+import androidx.compose.material.icons.rounded.Sos
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.GroupAdd
@@ -53,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,7 +115,7 @@ fun ChatsTab(nav: NavHostController) {
     LaunchedEffect(q) { matches = if (q.isBlank()) emptySet() else Mesh.db.chats().chatsMatching(q.trim()).toSet() }
     val all = chats ?: emptyList()
     val shown = if (q.isBlank()) all else all.filter { it.title.contains(q.trim(), ignoreCase = true) || it.id in matches }
-    TabPage("Chats", subtitle = inRangeLabel(count)) {
+    TabPage("Chats", subtitle = inRangeLabel(count), actions = { SosButton(nav) }) {
         item { UpdateCard() }
         if (all.isNotEmpty()) item {
             BSearchField(q, { q = it }, hint = "Search chats and messages")
@@ -173,7 +181,7 @@ fun NearbyTab(nav: NavHostController) {
     val contacts by Mesh.db.contacts().contacts().collectAsState(initial = emptyList())
     val requests by Mesh.db.contacts().requests().collectAsState(initial = emptyList())
     val room by Mesh.db.chats().chatFlow(Mesh.PUBLIC_CHAT).collectAsState(initial = null)
-    TabPage("Nearby", subtitle = "Bluetooth and Wi-Fi Direct, no internet") {
+    TabPage("Nearby", subtitle = "Bluetooth and Wi-Fi Direct, no internet", actions = { SosButton(nav) }) {
         item {
             BCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -201,6 +209,15 @@ fun NearbyTab(nav: NavHostController) {
                     Spacer(Modifier.height(Gap.md))
                     BButton("Allow permissions", { nav.navigate("permissions") }, variant = BButtonVariant.Secondary)
                 }
+            }
+        }
+        item {
+            Spacer(Modifier.height(Gap.md))
+            BGroup {
+                BListRow(
+                    "Network", subtitle = "Phones in range, messages relayed and waiting, hops, battery saver",
+                    icon = Icons.Rounded.Hub, chevron = true, onClick = { nav.navigate("network") },
+                )
             }
         }
         item {
@@ -354,6 +371,8 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
     val reachable by Prefs.stayReachable.collectAsState()
     val lock by Prefs.appLock.collectAsState()
     val theme by Prefs.theme.collectAsState()
+    val receipts by Prefs.readReceipts.collectAsState()
+    val saver by Prefs.batterySaver.collectAsState()
     var info by remember { mutableStateOf<Pair<String, String>?>(null) }
     val me = KeyVault.load()
     TabPage("Settings") {
@@ -387,7 +406,17 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
                     },
                 )
                 BDivider()
-                BListRow("Permissions", subtitle = "Nearby devices, microphone, camera, notifications", icon = Icons.Rounded.Security, chevron = true, onClick = { nav.navigate("permissions") })
+                BListRow(
+                    "Battery saver",
+                    subtitle = if (saver) "On · searching 20 s every 2 min" else "Off · searching all the time",
+                    icon = Icons.Rounded.BatterySaver,
+                    trailing = { Switch(saver, null, colors = switchColors()) },
+                    onClick = { Mesh.setBatterySaver(!saver) },
+                )
+                BDivider()
+                BListRow("Network", subtitle = "Phones in range, relayed and waiting messages", icon = Icons.Rounded.WifiTethering, chevron = true, onClick = { nav.navigate("network") })
+                BDivider()
+                BListRow("Permissions", subtitle = "Nearby devices, location, microphone, camera, notifications", icon = Icons.Rounded.Security, chevron = true, onClick = { nav.navigate("permissions") })
             }
         }
         item {
@@ -402,6 +431,14 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
                         else if (activity.canUseLock()) activity.unlock { ok, _ -> if (ok) Prefs.setAppLock(true) }
                         else info = "Set a screen lock first" to "App lock uses your phone's fingerprint, face or screen lock. Set one up in Android settings, then try again."
                     },
+                )
+                BDivider()
+                BListRow(
+                    "Read receipts",
+                    subtitle = if (receipts) "On · you send and see \"Seen\"" else "Off · you neither send nor see \"Seen\"",
+                    icon = Icons.Rounded.DoneAll,
+                    trailing = { Switch(receipts, null, colors = switchColors()) },
+                    onClick = { Prefs.setReadReceipts(!receipts) },
                 )
                 BDivider()
                 BListRow(
@@ -434,6 +471,24 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
             }
         }
         item {
+            BGroup("Safety and location") {
+                BListRow(
+                    "SOS alert", subtitle = "Hold the SOS button for 3 seconds: your name, a note and GPS location go to all contacts (10 hops) and the Nearby room. One per minute.",
+                    icon = Icons.Rounded.Sos, maxSubtitleLines = 4, chevron = true, onClick = { nav.navigate("sos") },
+                )
+                BDivider()
+                BListRow(
+                    "Share location and Find", subtitle = "In a chat: + → Location. Once, or live for 15 min or 1 hour. Friends see a compass arrow and the distance, no internet needed.",
+                    icon = Icons.Rounded.ShareLocation, maxSubtitleLines = 4,
+                )
+                BDivider()
+                BListRow(
+                    "Walkie-talkie", subtitle = "In a chat, hold \"Hold to talk\" to speak live to members in direct range.",
+                    icon = Icons.Rounded.RecordVoiceOver, maxSubtitleLines = 3,
+                )
+            }
+        }
+        item {
             BGroup("Honest limits") {
                 BListRow(
                     "Nearby only",
@@ -444,6 +499,12 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
                 BListRow(
                     "Calls and big files need direct range",
                     subtitle = "Voice calls and files over 5 MB only work between two phones close to each other. Through the mesh, files are capped at 5 MB.",
+                    icon = Icons.Rounded.Info, maxSubtitleLines = 4,
+                )
+                BDivider()
+                BListRow(
+                    "GPS and compass",
+                    subtitle = "GPS needs open sky: indoors a fix can take minutes or fail. The compass is thrown off by metal and magnets; move the phone in a figure 8 to calibrate.",
                     icon = Icons.Rounded.Info, maxSubtitleLines = 4,
                 )
                 BDivider()
@@ -494,3 +555,17 @@ fun switchColors() = Basalt.colors.let { p ->
 
 @Suppress("unused")
 private fun unusedFill() = Modifier.fillMaxWidth()
+
+/** Red SOS entry point in the tab headers. */
+@Composable
+fun SosButton(nav: NavHostController) {
+    val p = Basalt.colors
+    Box(
+        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).background(p.danger)
+            .clickable { nav.navigate("sos") }
+            .semantics { contentDescription = "SOS" }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text("SOS", style = BasaltType.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = androidx.compose.ui.graphics.Color.White)
+    }
+}

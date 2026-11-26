@@ -27,4 +27,13 @@
         <intent android:action="android.intent.action.VIEW" android:data="nearchat://room"
             android:targetPackage="dev.basalt.nearchat" android:targetClass="dev.basalt.nearchat.MainActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="sos"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_sos"
+        android:shortcutShortLabel="@string/shortcut_sos"
+        android:shortcutLongLabel="@string/shortcut_sos">
+        <intent android:action="android.intent.action.VIEW" android:data="nearchat://sos"
+            android:targetPackage="dev.basalt.nearchat" android:targetClass="dev.basalt.nearchat.MainActivity" />
+    </shortcut>
 </shortcuts>

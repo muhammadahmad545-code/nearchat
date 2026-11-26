@@ -235,7 +235,7 @@ fun PermissionsScreen(activity: MainActivity, onDone: () -> Unit, standalone: Bo
                 BListRow("Nearby Wi-Fi devices", subtitle = "Faster Wi-Fi Direct links for photos and calls. No Wi-Fi network is joined.", icon = Icons.Rounded.Wifi, maxSubtitleLines = 3)
                 BDivider()
             }
-            BListRow("Location", subtitle = "Google Nearby Connections requires it to scan for phones. Nearchat never reads or stores your location.", icon = Icons.Rounded.Bluetooth, maxSubtitleLines = 3)
+            BListRow("Location", subtitle = "Nearby Connections requires it to scan for phones. GPS is read only when you send an SOS or share your location.", icon = Icons.Rounded.Bluetooth, maxSubtitleLines = 3)
             BDivider()
             BListRow("Microphone", subtitle = "Voice notes and calls. Only while you record or are in a call.", icon = Icons.Rounded.Mic, maxSubtitleLines = 3)
             BDivider()

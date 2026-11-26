@@ -22,6 +22,7 @@ object Notifier {
     const val CH_MESSAGES = "messages"
     const val CH_SERVICE = "reachable"
     const val CH_CALLS = "calls"
+    const val CH_SOS = "sos"
     const val SERVICE_ID = 1
     const val CALL_ID = 2
     const val REQUEST_ID = 3
@@ -45,6 +46,16 @@ object Notifier {
             })
             nm.createNotificationChannel(NotificationChannel(CH_CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Incoming voice calls"
+            })
+            nm.createNotificationChannel(NotificationChannel(CH_SOS, "SOS alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Emergency alerts from people nearby. Loud, and shown full screen."
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 600, 300, 600, 300, 600)
+                setBypassDnd(true)
+                setSound(
+                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build(),
+                )
             })
         }
     }
@@ -125,6 +136,32 @@ object Notifier {
             .build()
         try {
             NotificationManagerCompat.from(ctx).notify(CALL_ID, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** Loud, full-screen alert for an incoming SOS. */
+    fun sos(chatId: String, name: String, note: String, hasLocation: Boolean) {
+        if (!canPost()) return
+        val open = openIntent(ctx, "nearchat://chat/$chatId", code(chatId) + 7)
+        val text = buildString {
+            append(if (note.isNotEmpty()) note else "$name needs help.")
+            append(if (hasLocation) " Open to see the direction and distance." else " No location was included.")
+        }
+        val n = NotificationCompat.Builder(ctx, CH_SOS)
+            .setSmallIcon(R.drawable.ic_stat_nearchat)
+            .setContentTitle("SOS from $name")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setColor(0xFFDC2626.toInt())
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .build()
+        try {
+            NotificationManagerCompat.from(ctx).notify("sos-$chatId-${System.currentTimeMillis()}", 0, n)
         } catch (_: SecurityException) {
         }
     }

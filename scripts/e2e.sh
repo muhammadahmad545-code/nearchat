@@ -122,7 +122,7 @@ back
 # --- 1.1: read receipts toggle ------------------------------------------------------------------------------
 relaunch
 tap_text "Settings"; sleep 2
-swipe_to "Read receipts"
+swipe_to "Read receipts"; sleep 2
 tap_text "Read receipts"; sleep 2
 expect "you neither send nor see" 5 "read receipts can be turned off"
 tap_text "Read receipts"; sleep 2
@@ -149,7 +149,7 @@ expect "App lock" 5 "Settings has App lock"
 shot e2e-settings
 if swipe_to "Quick Settings tile"; then pass "Settings explains the Quick Settings tile"; else fail "no Quick access section"; fi
 if swipe_to "Check for updates"; then pass "Settings has the updater"; else fail "no updates section"; fi
-if swipe_to "Honest limits" || has_text "Nearby only"; then pass "Settings states the honest limits"; else fail "no honest limits"; fi
+if swipe_to "GPS and compass"; then pass "Settings states the honest limits (GPS and compass)"; else fail "no honest limits"; fi
 shot e2e-settings-bottom
 
 # --- Stay reachable: foreground service ---------------------------------------------------------

@@ -216,7 +216,7 @@ object Mesh : TransportListener, NodeListener {
     /** Own messages still waiting in the mesh for a path. */
     fun waitingCount(): Int = node?.router?.ownWaiting() ?: 0
 
-    fun queuedCount(): Int = node?.router?.queuedIds()?.size ?: 0
+    fun carriedCount(): Int = node?.router?.carriedForOthers() ?: 0
 
     override fun onFileReceived(endpoint: String, payloadId: Long, file: ParcelFileDescriptor) {
         scope.launch(serial) {

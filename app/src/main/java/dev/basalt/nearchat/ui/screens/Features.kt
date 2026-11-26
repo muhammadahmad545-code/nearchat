@@ -318,7 +318,7 @@ fun NetworkScreen(nav: NavHostController) {
     LaunchedEffect(Unit) {
         while (true) {
             waiting = Mesh.waitingCount()
-            queued = Mesh.queuedCount()
+            queued = Mesh.carriedCount()
             delay(2000)
         }
     }
@@ -326,7 +326,7 @@ fun NetworkScreen(nav: NavHostController) {
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = Gap.lg)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
                 BStatTile("In direct range", count.toString(), Modifier.weight(1f), hint = "Nearchat phones")
-                BStatTile("Waiting for a path", waiting.toString(), Modifier.weight(1f), hint = "your messages")
+                BStatTile("Waiting for a path", waiting.toString(), Modifier.weight(1f), hint = "your 1:1 messages")
             }
             Spacer(Modifier.height(Gap.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
@@ -335,7 +335,7 @@ fun NetworkScreen(nav: NavHostController) {
             }
             Spacer(Modifier.height(Gap.sm))
             Row(horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
-                BStatTile("Carried for others", (queued - waiting).coerceAtLeast(0).toString(), Modifier.weight(1f), hint = "kept up to 48 h")
+                BStatTile("Carried for others", queued.toString(), Modifier.weight(1f), hint = "kept up to 48 h")
                 BStatTile(
                     "Average hops", avgHops?.let { String.format(Locale.US, "%.1f", it) } ?: "0", Modifier.weight(1f),
                     hint = "$delivered delivered",

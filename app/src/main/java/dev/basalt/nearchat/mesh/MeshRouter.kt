@@ -55,8 +55,11 @@ class MeshRouter(
 
     @Synchronized fun queuedIds(): List<String> = queue.keys.toList()
 
-    /** Our own envelopes still waiting for a path (not yet acked or expired). */
-    @Synchronized fun ownWaiting(): Int = queue.values.count { it.own && it.env.kind != Envelope.KIND_ACK }
+    /** Our own direct messages still waiting for a delivery ack (group and public ones are never acked). */
+    @Synchronized fun ownWaiting(): Int = queue.values.count { it.own && it.env.kind == Envelope.KIND_DIRECT }
+
+    /** Envelopes held for other people. */
+    @Synchronized fun carriedForOthers(): Int = queue.values.count { !it.own }
 
     /** Envelopes for other people this phone took on since it started. */
     @Volatile var relayed = 0L

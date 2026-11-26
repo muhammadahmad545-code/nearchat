@@ -121,7 +121,9 @@ object Mesh : TransportListener, NodeListener {
             add(Manifest.permission.BLUETOOTH_CONNECT)
         }
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
-        if (Build.VERSION.SDK_INT <= 32) add(Manifest.permission.ACCESS_FINE_LOCATION)
+        // Nearby Connections refuses to discover without location access, even on Android 12+.
+        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
     fun hasRadioPermissions(): Boolean =

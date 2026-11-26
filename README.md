@@ -105,7 +105,7 @@ until you scan each other's codes. There is no forward secrecy for the recipient
 |---|---|
 | Nearby devices: `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT` (Android 12+) | Find, be found by and connect to Nearchat phones |
 | `NEARBY_WIFI_DEVICES` (Android 13+) | Faster Wi-Fi Direct links; marked `neverForLocation` |
-| `ACCESS_FINE_LOCATION` (Android 12L and older only) | Android required it for Bluetooth scanning; Nearchat never reads your location |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Google Nearby Connections refuses to scan without location access (on every Android version). Nearchat never reads or stores your location |
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE` | Wi-Fi Direct/hotspot upgrades made by Nearby Connections |
 | `RECORD_AUDIO` | Voice notes and calls, only while recording or in a call |
 | `CAMERA` | Scanning QR codes |

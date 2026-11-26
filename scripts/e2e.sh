@@ -27,7 +27,8 @@ back
 # --- Nearby tab: searching, no crash ------------------------------------------------------------
 tap_text "Nearby"; sleep 4
 expect "Looking for people nearby" 15 "Nearby tab is searching for phones"
-expect "People in range" 5 "Nearby tab lists people in range"
+expect "Nobody yet" 5 "Nearby tab lists people in range (none on the emulator)"
+expect_not "MISSING_PERMISSION" 1 "Nearby Connections started without a permission error"
 shot e2e-nearby
 alive || fail "app died on the Nearby tab"
 

@@ -235,10 +235,8 @@ fun PermissionsScreen(activity: MainActivity, onDone: () -> Unit, standalone: Bo
                 BListRow("Nearby Wi-Fi devices", subtitle = "Faster Wi-Fi Direct links for photos and calls. No Wi-Fi network is joined.", icon = Icons.Rounded.Wifi, maxSubtitleLines = 3)
                 BDivider()
             }
-            if (Build.VERSION.SDK_INT <= 32) {
-                BListRow("Location", subtitle = "Older Android versions require it for Bluetooth scanning. Nearchat never reads your location.", icon = Icons.Rounded.Bluetooth, maxSubtitleLines = 3)
-                BDivider()
-            }
+            BListRow("Location", subtitle = "Google Nearby Connections requires it to scan for phones. Nearchat never reads or stores your location.", icon = Icons.Rounded.Bluetooth, maxSubtitleLines = 3)
+            BDivider()
             BListRow("Microphone", subtitle = "Voice notes and calls. Only while you record or are in a call.", icon = Icons.Rounded.Mic, maxSubtitleLines = 3)
             BDivider()
             BListRow("Camera", subtitle = "Scan a friend's QR code to add and verify them.", icon = Icons.Rounded.CameraAlt, maxSubtitleLines = 3)

@@ -36,7 +36,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material3.Checkbox
@@ -64,7 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -392,7 +392,7 @@ fun CallScreen(nav: NavHostController) {
             CallPhase.Calling, CallPhase.Connected -> Row(horizontalArrangement = Arrangement.spacedBy(Gap.xl), verticalAlignment = Alignment.CenterVertically) {
                 RoundAction(if (s.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (s.muted) "Unmute" else "Mute", if (s.muted) p.warning else p.fill, dark = !s.muted) { Calls.toggleMute() }
                 RoundAction(Icons.Rounded.CallEnd, "Hang up", p.danger) { Calls.hangUp() }
-                RoundAction(Icons.Rounded.VolumeUp, if (s.speaker) "Speaker on" else "Speaker", if (s.speaker) p.accent else p.fill, dark = !s.speaker) { Calls.toggleSpeaker() }
+                RoundAction(Icons.AutoMirrored.Rounded.VolumeUp, if (s.speaker) "Speaker on" else "Speaker", if (s.speaker) p.accent else p.fill, dark = !s.speaker) { Calls.toggleSpeaker() }
             }
             else -> BButton("Close", { Calls.dismissEnded(); nav.popBackStack() }, variant = BButtonVariant.Secondary)
         }

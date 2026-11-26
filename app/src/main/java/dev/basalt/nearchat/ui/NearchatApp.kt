@@ -108,7 +108,10 @@ private fun MainNav(activity: MainActivity) {
         composable(Routes.NEW_CHAT) { NewChatScreen(nav) }
         composable(Routes.NEW_GROUP) { NewGroupScreen(nav) }
         composable(Routes.CALL) { CallScreen(nav) }
-        composable("profile") { ProfileSetupScreen(onDone = { nav.popBackStack() }, existing = Prefs.profile.value) }
+        composable("profile") {
+            val current by Prefs.profile.collectAsState()
+            ProfileSetupScreen(onDone = { nav.popBackStack() }, existing = current)
+        }
         composable(Routes.PERMISSIONS) { PermissionsScreen(activity, onDone = { nav.popBackStack() }, standalone = true) }
     }
 }

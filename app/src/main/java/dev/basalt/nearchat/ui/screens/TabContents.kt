@@ -435,7 +435,7 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
                 BDivider()
                 BListRow(
                     "Read receipts",
-                    subtitle = if (receipts) "On · you send and see \"Seen\"" else "Off · you neither send nor see \"Seen\"",
+                    subtitle = if (receipts) "On · you send and see Seen ticks" else "Off · you neither send nor see Seen ticks",
                     icon = Icons.Rounded.DoneAll,
                     trailing = { Switch(receipts, null, colors = switchColors()) },
                     onClick = { Prefs.setReadReceipts(!receipts) },

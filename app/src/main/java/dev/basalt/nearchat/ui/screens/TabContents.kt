@@ -1,0 +1,496 @@
+package dev.basalt.nearchat.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.navigation.NavHostController
+import dev.basalt.nearchat.MainActivity
+import dev.basalt.nearchat.core.KeyVault
+import dev.basalt.nearchat.core.Mesh
+import dev.basalt.nearchat.core.MeshService
+import dev.basalt.nearchat.core.Peer
+import dev.basalt.nearchat.core.Prefs
+import dev.basalt.nearchat.data.Chat
+import dev.basalt.nearchat.data.ChatType
+import dev.basalt.nearchat.mesh.Crypto
+import dev.basalt.nearchat.ui.Avatar
+import dev.basalt.nearchat.ui.openChat
+import dev.basalt.nearchat.ui.timeLabel
+import dev.basalt.ui.components.BBadge
+import dev.basalt.ui.components.BButton
+import dev.basalt.ui.components.BButtonVariant
+import dev.basalt.ui.components.BCard
+import dev.basalt.ui.components.BChip
+import dev.basalt.ui.components.BDivider
+import dev.basalt.ui.components.BEmptyState
+import dev.basalt.ui.components.BGroup
+import dev.basalt.ui.components.BListRow
+import dev.basalt.ui.components.BSearchField
+import dev.basalt.ui.components.BSectionTitle
+import dev.basalt.ui.theme.Basalt
+import dev.basalt.ui.theme.BasaltType
+import dev.basalt.ui.theme.Gap
+import dev.basalt.ui.updater.UpdateCard
+import dev.basalt.ui.updater.UpdatesSection
+import kotlinx.coroutines.launch
+
+fun inRangeLabel(n: Int) = when (n) {
+    0 -> "No phones in range yet"
+    1 -> "1 Nearchat phone in range"
+    else -> "$n Nearchat phones in range"
+}
+
+// ---- Chats --------------------------------------------------------------------------------
+
+@Composable
+fun ChatsTab(nav: NavHostController) {
+    val p = Basalt.colors
+    val chats by Mesh.db.chats().chats().collectAsState(initial = null)
+    val count by Mesh.connectedCount.collectAsState()
+    var q by rememberSaveable { mutableStateOf("") }
+    var matches by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(q) { matches = if (q.isBlank()) emptySet() else Mesh.db.chats().chatsMatching(q.trim()).toSet() }
+    val all = chats ?: emptyList()
+    val shown = if (q.isBlank()) all else all.filter { it.title.contains(q.trim(), ignoreCase = true) || it.id in matches }
+    TabPage("Chats", subtitle = inRangeLabel(count)) {
+        item { UpdateCard() }
+        if (all.isNotEmpty()) item {
+            BSearchField(q, { q = it }, hint = "Search chats and messages")
+            Spacer(Modifier.height(Gap.md))
+        }
+        when {
+            chats == null -> {}
+            all.isEmpty() -> item {
+                BEmptyState(
+                    Icons.Outlined.ChatBubbleOutline,
+                    "No chats yet",
+                    "Add someone by scanning their QR code, or find people in the Nearby tab. Chats reach people nearby, directly or through other Nearchat phones.",
+                    actionLabel = "Scan a QR code",
+                    onAction = { nav.navigate("scan") },
+                )
+            }
+            shown.isEmpty() -> item { Text("No chats match \"$q\".", style = BasaltType.body, color = p.textMuted, modifier = Modifier.padding(Gap.lg)) }
+            else -> item {
+                BGroup {
+                    shown.forEachIndexed { i, c ->
+                        if (i > 0) BDivider()
+                        ChatRow(c) { nav.openChat(c.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(c: Chat, onClick: () -> Unit) {
+    val p = Basalt.colors
+    BListRow(
+        title = c.title,
+        subtitle = c.lastPreview.ifEmpty { if (c.type == ChatType.GROUP) "Group" else "Say hello" },
+        leading = { Avatar(c.title, c.id, group = c.type == ChatType.GROUP) },
+        trailing = {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(timeLabel(c.lastAt), style = BasaltType.caption, color = if (c.unread > 0) p.accent else p.textFaint)
+                if (c.unread > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.size(20.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+                        Text(if (c.unread > 9) "9+" else c.unread.toString(), style = BasaltType.caption.copy(fontSize = 10.5.sp), color = p.onAccent)
+                    }
+                }
+            }
+        },
+        maxSubtitleLines = 1,
+        onClick = onClick,
+    )
+}
+
+// ---- Nearby -------------------------------------------------------------------------------
+
+@Composable
+fun NearbyTab(nav: NavHostController) {
+    val p = Basalt.colors
+    val scope = rememberCoroutineScope()
+    val running by Mesh.running.collectAsState()
+    val status by Mesh.status.collectAsState()
+    val count by Mesh.connectedCount.collectAsState()
+    val peers by Mesh.peers.collectAsState()
+    val contacts by Mesh.db.contacts().contacts().collectAsState(initial = emptyList())
+    val requests by Mesh.db.contacts().requests().collectAsState(initial = emptyList())
+    val room by Mesh.db.chats().chatFlow(Mesh.PUBLIC_CHAT).collectAsState(initial = null)
+    TabPage("Nearby", subtitle = "Bluetooth and Wi-Fi Direct, no internet") {
+        item {
+            BCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (running && count == 0) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
+                    else Icon(Icons.Rounded.WifiTethering, null, tint = if (running) p.accent else p.textFaint, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(Gap.md))
+                    Text(
+                        when {
+                            !running -> "Mesh is off"
+                            count == 0 -> "Looking for people nearby…"
+                            else -> inRangeLabel(count)
+                        },
+                        style = BasaltType.heading, color = p.text,
+                    )
+                }
+                Spacer(Modifier.height(Gap.sm))
+                Text(
+                    status.ifEmpty {
+                        if (running) "Phones running Nearchat within about 30 to 100 m connect by themselves. Messages hop through them to reach people further away."
+                        else "Allow the nearby permissions so Nearchat can find phones around you."
+                    },
+                    style = BasaltType.caption, color = p.textMuted,
+                )
+                if (!running) {
+                    Spacer(Modifier.height(Gap.md))
+                    BButton("Allow permissions", { nav.navigate("permissions") }, variant = BButtonVariant.Secondary)
+                }
+            }
+        }
+        item {
+            BSectionTitle("Nearby room")
+            BCard(onClick = { nav.openChat(Mesh.PUBLIC_CHAT) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    dev.basalt.ui.components.BIconTile(Icons.Rounded.Campaign, p.warning)
+                    Spacer(Modifier.width(Gap.md))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Nearby room", style = BasaltType.bodyStrong, color = p.text)
+                            Spacer(Modifier.width(Gap.sm))
+                            BBadge("Public", p.warning)
+                        }
+                        Text(
+                            room?.lastPreview?.takeIf { it.isNotEmpty() } ?: "One open channel for everyone in range. For events and emergencies. Not encrypted.",
+                            style = BasaltType.caption, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        val incoming = requests.filter { it.incoming }
+        if (incoming.isNotEmpty()) item {
+            BSectionTitle("Requests")
+            BGroup {
+                incoming.forEachIndexed { i, r ->
+                    if (i > 0) BDivider()
+                    BListRow(
+                        title = r.name,
+                        subtitle = "Wants to add you · unverified until you scan QR codes",
+                        leading = { Avatar(r.name, r.hash) },
+                    )
+                    Row(Modifier.padding(start = Gap.lg, end = Gap.lg, bottom = Gap.md), horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
+                        BButton("Accept", { scope.launch { Mesh.acceptRequest(r.hash) } }, Modifier.weight(1f))
+                        BButton("Decline", { scope.launch { Mesh.declineRequest(r.hash) } }, Modifier.weight(1f), variant = BButtonVariant.Secondary)
+                    }
+                }
+            }
+        }
+        item {
+            BSectionTitle("People in range")
+            if (peers.isEmpty()) {
+                Text(
+                    "Nobody yet. People appear here when their phone runs Nearchat close by.",
+                    style = BasaltType.body.copy(fontSize = 14.sp), color = p.textMuted, modifier = Modifier.padding(horizontal = Gap.xs),
+                )
+            } else {
+                BGroup {
+                    peers.forEachIndexed { i, peer ->
+                        if (i > 0) BDivider()
+                        PeerRow(peer, contacts.firstOrNull { it.hash == peer.hash }?.verified, requests.any { !it.incoming && it.hash == peer.hash }, nav) {
+                            scope.launch { Mesh.requestContact(peer) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeerRow(peer: Peer, verified: Boolean?, requested: Boolean, nav: NavHostController, onAdd: () -> Unit) {
+    val p = Basalt.colors
+    BListRow(
+        title = peer.name,
+        subtitle = peer.fingerprint.take(14),
+        leading = { Avatar(peer.name, peer.hash, colorIndex = peer.color, emoji = peer.emoji) },
+        trailing = {
+            when {
+                verified == true -> BBadge("Verified", p.success)
+                verified == false -> BBadge("Contact", p.textMuted)
+                requested -> BBadge("Requested", p.textMuted)
+                else -> BButton("Add", onAdd, variant = BButtonVariant.Secondary)
+            }
+        },
+        onClick = if (verified != null) ({ nav.openChat(peer.hash) }) else null,
+    )
+}
+
+// ---- Contacts -----------------------------------------------------------------------------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ContactsTab(nav: NavHostController) {
+    val p = Basalt.colors
+    val scope = rememberCoroutineScope()
+    val contacts by Mesh.db.contacts().contacts().collectAsState(initial = null)
+    var confirm by remember { mutableStateOf<String?>(null) }
+    TabPage("Contacts") {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
+                BButton("My QR code", { nav.navigate("qr") }, Modifier.weight(1f), icon = Icons.Rounded.QrCode2)
+                BButton("Scan QR", { nav.navigate("scan") }, Modifier.weight(1f), icon = Icons.Rounded.QrCodeScanner, variant = BButtonVariant.Secondary)
+            }
+            Spacer(Modifier.height(Gap.md))
+            BGroup {
+                BListRow("New group", subtitle = "The group key is sent to each member, encrypted to them", icon = Icons.Rounded.GroupAdd, chevron = true, onClick = { nav.navigate("newgroup") })
+            }
+        }
+        val list = contacts ?: emptyList()
+        if (contacts != null && list.isEmpty()) item {
+            BEmptyState(
+                Icons.Outlined.Contacts,
+                "No contacts yet",
+                "Meet up and scan each other's QR codes. Contacts added by QR are verified: you know their keys really belong to them.",
+            )
+        } else if (list.isNotEmpty()) item {
+            BSectionTitle("${list.size} contact${if (list.size == 1) "" else "s"}")
+            BGroup {
+                list.forEachIndexed { i, c ->
+                    if (i > 0) BDivider()
+                    Box(Modifier.combinedClickable(onClick = { nav.openChat(c.hash) }, onLongClick = { confirm = c.hash })) {
+                        BListRow(
+                            title = c.name,
+                            subtitle = Crypto.fingerprint(Protocol64.dec(c.xPub), Protocol64.dec(c.edPub)),
+                            leading = { Avatar(c.name, c.hash, colorIndex = c.color.takeIf { it > 0 }, emoji = c.emoji) },
+                            trailing = { if (c.verified) BBadge("Verified", p.success) else BBadge("Unverified", p.warning) },
+                        )
+                    }
+                }
+            }
+            Text(
+                "Long-press a contact to remove it.",
+                style = BasaltType.caption, color = p.textFaint, modifier = Modifier.padding(Gap.sm),
+            )
+        }
+    }
+    confirm?.let { hash ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Remove contact?") },
+            text = { Text("This deletes the contact and your chat with them from this phone.") },
+            confirmButton = { TextButton(onClick = { scope.launch { Mesh.deleteContact(hash) }; confirm = null }) { Text("Remove", color = p.danger) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+object Protocol64 {
+    fun dec(s: String): ByteArray = try { dev.basalt.nearchat.core.Protocol.unb64(s) } catch (_: Exception) { ByteArray(32) }
+}
+
+// ---- Settings -----------------------------------------------------------------------------
+
+@Composable
+fun SettingsTab(nav: NavHostController, activity: MainActivity) {
+    val p = Basalt.colors
+    val ctx = LocalContext.current
+    val profile by Prefs.profile.collectAsState()
+    val reachable by Prefs.stayReachable.collectAsState()
+    val lock by Prefs.appLock.collectAsState()
+    val theme by Prefs.theme.collectAsState()
+    var info by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val me = KeyVault.load()
+    TabPage("Settings") {
+        item {
+            BCard(onClick = { nav.navigate("profile") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(profile?.name ?: "?", profile?.name ?: "", size = 52.dp, colorIndex = profile?.color, emoji = profile?.emoji ?: "")
+                    Spacer(Modifier.width(Gap.md))
+                    Column(Modifier.weight(1f)) {
+                        Text(profile?.name ?: "", style = BasaltType.heading, color = p.text)
+                        Text(
+                            me?.let { "Fingerprint " + Crypto.fingerprint(it.xPub, it.edPub) } ?: "",
+                            style = BasaltType.caption, color = p.textMuted,
+                        )
+                    }
+                    Text("Edit", style = BasaltType.label, color = p.accent)
+                }
+            }
+        }
+        item {
+            BGroup("Reachability") {
+                BListRow(
+                    "Stay reachable",
+                    subtitle = "Keep the mesh running in the background so messages reach you and pass through you. Uses some battery.",
+                    icon = Icons.Rounded.Hub,
+                    maxSubtitleLines = 3,
+                    trailing = { Switch(reachable, null, colors = switchColors()) },
+                    onClick = {
+                        Prefs.setStayReachable(!reachable)
+                        MeshService.sync(ctx)
+                    },
+                )
+                BDivider()
+                BListRow("Permissions", subtitle = "Nearby devices, microphone, camera, notifications", icon = Icons.Rounded.Security, chevron = true, onClick = { nav.navigate("permissions") })
+            }
+        }
+        item {
+            BGroup("Privacy") {
+                BListRow(
+                    "App lock",
+                    subtitle = "Ask for fingerprint, face or screen lock when opening Nearchat",
+                    icon = Icons.Rounded.Lock,
+                    trailing = { Switch(lock, null, colors = switchColors()) },
+                    onClick = {
+                        if (lock) Prefs.setAppLock(false)
+                        else if (activity.canUseLock()) activity.unlock { ok, _ -> if (ok) Prefs.setAppLock(true) }
+                        else info = "Set a screen lock first" to "App lock uses your phone's fingerprint, face or screen lock. Set one up in Android settings, then try again."
+                    },
+                )
+                BDivider()
+                BListRow(
+                    "How your messages are protected", icon = Icons.Rounded.Fingerprint, chevron = true,
+                    onClick = {
+                        info = "End-to-end encryption" to "Each phone makes its own keys (X25519 and Ed25519); the private keys are sealed with the Android Keystore. " +
+                            "Every message is encrypted for the recipient with a fresh key (AES-256-GCM) and signed by the sender. " +
+                            "Phones that relay a message see only its id, hop count, size and the sender and recipient key hashes, never the content. " +
+                            "Scanning a QR code proves the keys belong to that person; contacts added over the air stay \"Unverified\" until you do. " +
+                            "The Nearby room is the exception: it is public and not encrypted."
+                    },
+                )
+            }
+        }
+        item {
+            BGroup("Appearance") {
+                BListRow("Theme", icon = Icons.Rounded.Palette)
+                Row(Modifier.padding(start = Gap.lg, end = Gap.lg, bottom = Gap.md), horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
+                    listOf("System", "Light", "Dark").forEachIndexed { i, label -> BChip(label, theme == i, { Prefs.setTheme(i) }) }
+                }
+            }
+        }
+        item {
+            BGroup("Quick access") {
+                BListRow("Quick Settings tile", subtitle = "Add \"Nearchat reachable\" to Quick Settings to switch the mesh on or off.", icon = Icons.Rounded.TouchApp, maxSubtitleLines = 3)
+                BDivider()
+                BListRow("Launcher shortcuts", subtitle = "Long-press the app icon for New chat, Scan QR and Nearby room.", icon = Icons.Rounded.Apps, maxSubtitleLines = 3)
+                BDivider()
+                BListRow("Notifications", subtitle = "Reply or mark as read straight from a message notification.", icon = Icons.Rounded.Dashboard, maxSubtitleLines = 3)
+            }
+        }
+        item {
+            BGroup("Honest limits") {
+                BListRow(
+                    "Nearby only",
+                    subtitle = "Reaches about 30 to 100 m directly, further only through other Nearchat phones in between. Nobody far away with no path can be reached.",
+                    icon = Icons.Rounded.Info, maxSubtitleLines = 4,
+                )
+                BDivider()
+                BListRow(
+                    "Calls and big files need direct range",
+                    subtitle = "Voice calls and files over 5 MB only work between two phones close to each other. Through the mesh, files are capped at 5 MB.",
+                    icon = Icons.Rounded.Info, maxSubtitleLines = 4,
+                )
+                BDivider()
+                BListRow(
+                    "Messages wait up to 48 hours",
+                    subtitle = "If nobody can carry a message within 48 hours it expires. \"Sent\" means it left your phone; \"Delivered\" means their phone confirmed it.",
+                    icon = Icons.Rounded.Info, maxSubtitleLines = 4,
+                )
+            }
+        }
+        item {
+            Spacer(Modifier.height(Gap.sm))
+            UpdatesSection()
+        }
+        item {
+            BGroup("About") {
+                BListRow(
+                    "Nearchat on GitHub", subtitle = "Open source, part of the Basalt suite", icon = Icons.AutoMirrored.Rounded.OpenInNew, chevron = true,
+                    onClick = {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/muhammadahmad545-code/nearchat")))
+                        } catch (_: Exception) {
+                        }
+                    },
+                )
+                BDivider()
+                BListRow("Your identity", subtitle = me?.hash?.chunked(8)?.joinToString(" ") ?: "", icon = Icons.Rounded.PersonOutline, maxSubtitleLines = 2)
+            }
+        }
+    }
+    info?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { info = null },
+            title = { Text(title) },
+            text = { Text(body) },
+            confirmButton = { TextButton(onClick = { info = null }) { Text("OK") } },
+        )
+    }
+}
+
+@Composable
+fun switchColors() = Basalt.colors.let { p ->
+    SwitchDefaults.colors(
+        checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
+        uncheckedThumbColor = p.textMuted, uncheckedTrackColor = p.fill, uncheckedBorderColor = p.border,
+    )
+}
+
+@Suppress("unused")
+private fun unusedFill() = Modifier.fillMaxWidth()

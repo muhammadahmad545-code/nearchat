@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Nearchat</string>
+    <string name="tile_label">Nearchat reachable</string>
+    <string name="shortcut_new_chat">New chat</string>
+    <string name="shortcut_scan">Scan QR</string>
+    <string name="shortcut_room">Nearby room</string>
+</resources>

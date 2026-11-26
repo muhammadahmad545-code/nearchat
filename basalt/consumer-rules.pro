@@ -1,0 +1,1 @@
+-keep class dev.basalt.ui.updater.UpdateFileProvider

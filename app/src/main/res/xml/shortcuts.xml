@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_chat"
+        android:shortcutShortLabel="@string/shortcut_new_chat"
+        android:shortcutLongLabel="@string/shortcut_new_chat">
+        <intent android:action="android.intent.action.VIEW" android:data="nearchat://newchat"
+            android:targetPackage="dev.basalt.nearchat" android:targetClass="dev.basalt.nearchat.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_qr"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_qr"
+        android:shortcutShortLabel="@string/shortcut_scan"
+        android:shortcutLongLabel="@string/shortcut_scan">
+        <intent android:action="android.intent.action.VIEW" android:data="nearchat://scan"
+            android:targetPackage="dev.basalt.nearchat" android:targetClass="dev.basalt.nearchat.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="nearby_room"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_room"
+        android:shortcutShortLabel="@string/shortcut_room"
+        android:shortcutLongLabel="@string/shortcut_room">
+        <intent android:action="android.intent.action.VIEW" android:data="nearchat://room"
+            android:targetPackage="dev.basalt.nearchat" android:targetClass="dev.basalt.nearchat.MainActivity" />
+    </shortcut>
+</shortcuts>

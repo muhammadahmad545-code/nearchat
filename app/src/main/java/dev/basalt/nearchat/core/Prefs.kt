@@ -123,12 +123,19 @@ object KeyVault {
     @Synchronized
     fun create(): Identity {
         load()?.let { return it }
-        val id = Identity.generate()
+        return store(Identity.generate())
+    }
+
+    /** Take over an identity restored from a backup (a new phone continuing as the same person). */
+    @Synchronized
+    fun replace(xPriv: ByteArray, edSeed: ByteArray): Identity = store(Identity(xPriv.copyOf(), edSeed.copyOf()))
+
+    private fun store(id: Identity): Identity {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, wrapKey())
         val ct = c.doFinal(id.xPriv + id.edSeed)
         val blob = c.iv + ct
-        Prefs.raw().edit().putString(PREF, Base64.encodeToString(blob, Base64.NO_WRAP)).commit()
+        if (!Prefs.raw().edit().putString(PREF, Base64.encodeToString(blob, Base64.NO_WRAP)).commit()) throw IllegalStateException("Could not save your keys.")
         cached = id
         _identity.value = id
         return id

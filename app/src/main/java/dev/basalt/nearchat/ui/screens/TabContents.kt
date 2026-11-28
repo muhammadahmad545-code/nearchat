@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.ShareLocation
 import androidx.compose.material.icons.rounded.Sos
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
@@ -451,6 +453,28 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
                             "The Nearby room is the exception: it is public and not encrypted."
                     },
                 )
+            }
+        }
+        item {
+            BackupHost { save, restore, busy ->
+                BGroup("Backup") {
+                    BListRow(
+                        "Back up to a file",
+                        subtitle = if (busy == BackupBusy.Saving) "Saving…" else "Chats, contacts, photos, your profile and keys, protected by a password. For a new phone.",
+                        icon = Icons.Rounded.SaveAlt,
+                        maxSubtitleLines = 3,
+                        chevron = true,
+                        onClick = save,
+                    )
+                    BDivider()
+                    BListRow(
+                        "Restore from a backup",
+                        subtitle = if (busy == BackupBusy.Restoring) "Restoring…" else "Bring chats back from a Nearchat backup file",
+                        icon = Icons.Rounded.Restore,
+                        chevron = true,
+                        onClick = restore,
+                    )
+                }
             }
         }
         item {

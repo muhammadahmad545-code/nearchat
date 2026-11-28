@@ -165,6 +165,22 @@ object Mesh : TransportListener, NodeListener {
         }
     }
 
+    /**
+     * After a restore: drop the engine built for the old identity, reload group keys and start again
+     * with whatever identity is now saved.
+     */
+    @Synchronized
+    fun afterRestore() {
+        stopEngine()
+        node = null
+        scope.launch(serial) {
+            groupKeys.clear()
+            db.chats().groups().forEach { g -> g.groupKey?.let { groupKeys[g.id] = Protocol.unb64(it) } }
+            ensurePublicChat()
+            startIfPossible()
+        }
+    }
+
     @Synchronized
     private fun stopEngine() {
         if (!running.value) return

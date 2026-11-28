@@ -187,6 +187,99 @@ expect "Public room" 10 "Nearby room shortcut opens the room"
 adb shell am start -a android.intent.action.VIEW -d nearchat://newchat -n "$PKG/.MainActivity" >/dev/null; sleep 4
 expect "New chat" 10 "New chat shortcut opens the contact picker"
 
+# --- 1.2: backup to a file, then restore on a "new phone" (app data cleared) ------------------------
+# Saves a password-protected backup through Android's Save screen, wipes the app's data, restores it
+# from the setup screen (wrong password first), and checks the same identity and messages came back.
+tap_any() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }
+# Scroll until the text shows, then a little more so it is clear of the bottom tab bar.
+reach() { swipe_to "$1" >/dev/null; adb shell input swipe 540 1400 540 1000 300; sleep 1; }
+fingerprint() { dump; grep -o 'Fingerprint [0-9A-Za-z :-]*' /tmp/ui.xml | head -1; }
+open_backup_file() {
+  if ! has_text "$1"; then tap_text "Show roots"; sleep 2; tap_text "Downloads" || tap_text "Download"; sleep 4; fi
+  tap_text "$1"; sleep 5
+}
+adb shell "find /sdcard/Download -name 'nearchat-backup-*' -delete" >/dev/null 2>&1
+relaunch
+tap_text "Settings"; sleep 2
+FP_BEFORE=$(fingerprint)
+echo "fingerprint before: $FP_BEFORE"
+reach "Back up to a file"
+tap_text "Back up to a file"; sleep 5
+shot e2e-backup-save-screen
+tap_any "Save"; sleep 3
+expect "Protect this backup" 10 "backup asks for a password"
+tap_class EditText 0; type_text "short"; tap_class EditText 1; type_text "short"; hide_keyboard
+tap_text "Save backup"; sleep 2
+expect "at least 8 characters" 5 "a short password is refused"
+tap_class EditText 0; adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
+type_text "secret123"
+tap_class EditText 1; adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
+type_text "secret123"; hide_keyboard
+tap_text "Save backup"; sleep 3
+expect "are in the file" 40 "backup saved through Android's Save screen"
+shot e2e-backup-saved
+tap_text "OK"; sleep 1
+BACKUP=$(adb shell "find /sdcard/Download -name 'nearchat-backup-*.zip'" 2>/dev/null | tr -d '\r' | head -1)
+if [ -n "$BACKUP" ]; then pass "backup file written ($BACKUP)"; else fail "backup file written to Downloads"; fi
+adb exec-out cat "$BACKUP" > "$OUT/backup.zip" 2>/dev/null
+python3 - "$OUT/backup.zip" <<'PY' && pass "backup is a sealed zip with nothing readable" || fail "backup is a sealed zip with nothing readable"
+import sys, zipfile, json
+z = zipfile.ZipFile(sys.argv[1]); names = z.namelist(); print(names)
+assert names[:2] == ['backup.json', 'data.enc'], names
+h = json.loads(z.read('backup.json')); assert h['encrypted'] is True and h['salt'] and h['check'], h
+raw = open(sys.argv[1], 'rb').read()
+assert b'Hello everyone' not in raw and b'Ava Test' not in raw
+PY
+
+# A "new phone": wipe all app data, then restore from the profile setup screen.
+adb shell pm clear "$PKG" >/dev/null; sleep 2
+launch; wait_for "Skip" 20; tap_text "Skip"; sleep 2
+expect "Display name" 15 "a cleared phone starts at profile setup"
+reach "Restore from a backup"
+tap_text "Restore from a backup"; sleep 5
+shot e2e-restore-picker
+NAME=$(basename "${BACKUP:-nearchat-backup.zip}")
+open_backup_file "$NAME"
+expect "Backup password" 15 "the backup asks for its password"
+tap_class EditText 0; type_text "wrongpass1"; hide_keyboard
+tap_text "Open backup"; sleep 5
+expect "That password is not right" 20 "a wrong password is refused"
+tap_class EditText 0; adb shell input keyevent KEYCODE_MOVE_END; for i in $(seq 1 12); do adb shell input keyevent KEYCODE_DEL; done
+type_text "secret123"; hide_keyboard
+tap_text "Open backup"; sleep 5
+expect "Restore this backup?" 20 "the right password opens the backup"
+expect "becomes Ava Test again" 3 "a fresh phone takes over the backed-up identity"
+shot e2e-restore-confirm
+tap_text "Restore"; sleep 3
+expect "Restore finished" 30 "restore reports what it brought back"
+expect "this phone is you again" 3 "restore says the identity is back"
+shot e2e-restore-done
+tap_text "OK"; sleep 3
+has_text "Not now" && tap_text "Not now" && sleep 2
+wait_for "Chats" 20
+tap_text "Settings"; sleep 2
+expect "Ava Test" 10 "the profile is restored"
+FP_AFTER=$(fingerprint)
+echo "fingerprint after: $FP_AFTER"
+if [ -n "$FP_BEFORE" ] && [ "$FP_BEFORE" = "$FP_AFTER" ]; then pass "the same keys (fingerprint) are back"; else fail "fingerprint changed: '$FP_BEFORE' -> '$FP_AFTER'"; fi
+adb shell am start -a android.intent.action.VIEW -d nearchat://room -n "$PKG/.MainActivity" >/dev/null; sleep 4
+expect "Hello everyone" 15 "restored messages are back in the Nearby room"
+shot e2e-restored-room
+alive || fail "app died after the restore"
+
+# Restoring the same file again adds nothing.
+relaunch
+tap_text "Settings"; sleep 2
+reach "Restore from a backup"
+tap_text "Restore from a backup"; sleep 5
+open_backup_file "$NAME"
+tap_class EditText 0; type_text "secret123"; hide_keyboard
+tap_text "Open backup"; sleep 5
+expect "0 not on this phone yet" 20 "a second restore finds nothing new"
+tap_text "Restore"; sleep 3
+expect "0 messages added" 30 "restoring the same backup twice adds no duplicates"
+tap_text "OK"; sleep 2
+
 # --- Persistence after relaunch -----------------------------------------------------------------------
 relaunch
 tap_text "Settings"; sleep 2

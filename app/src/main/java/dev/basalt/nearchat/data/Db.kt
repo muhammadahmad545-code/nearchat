@@ -142,6 +142,22 @@ interface ChatDao {
     @Query("SELECT * FROM chats WHERE type = 1")
     suspend fun groups(): List<Chat>
 
+    // ---- backup and restore ----
+    @Query("SELECT * FROM chats")
+    suspend fun allChats(): List<Chat>
+
+    @Query("SELECT * FROM messages ORDER BY createdAt ASC")
+    suspend fun everyMessage(): List<Message>
+
+    @Query("SELECT id FROM messages")
+    suspend fun messageIds(): List<String>
+
+    @Query("SELECT COUNT(*) FROM chats WHERE type != 2")
+    suspend fun privateChatCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertChat(chat: Chat): Long
+
     @Upsert
     suspend fun upsert(chat: Chat)
 

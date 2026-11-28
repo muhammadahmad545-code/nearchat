@@ -197,6 +197,22 @@ fun ProfileSetupScreen(onDone: () -> Unit, existing: Profile? = null) {
         }
         Spacer(Modifier.height(Gap.xxl))
         BButton("Continue", { save() }, expand = true, busy = busy)
+        if (existing == null) {
+            Spacer(Modifier.height(Gap.md))
+            BackupHost { _, restore, restoring ->
+                BButton(
+                    "Restore from a backup",
+                    restore,
+                    expand = true,
+                    variant = dev.basalt.ui.components.BButtonVariant.Ghost,
+                    busy = restoring == BackupBusy.Restoring,
+                )
+            }
+            Text(
+                "Moving from another phone? Restore your Nearchat backup to keep your chats, contacts and identity.",
+                style = BasaltType.caption, color = p.textFaint,
+            )
+        }
     }
 }
 

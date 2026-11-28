@@ -8,6 +8,13 @@ Part of the <b>Basalt</b> suite of offline Android apps.</p>
 
 ---
 
+## What's new in 1.2
+
+- **Backup and restore for a new phone:** Settings → *Back up to a file* saves your chats, contacts, groups, photos and files, your profile, settings and identity keys into one `.zip`, through Android's own "Save to" screen (Downloads, Drive, a USB stick…).
+- **Restore keeps you you:** on a new phone, tap *Restore from a backup* on the profile screen. The phone takes over your identity, so the fingerprint stays the same and contacts keep recognising you. On a phone that already has its own chats, the chats are added and the phone keeps its own keys (the confirmation says so).
+- **Password required:** the file holds private keys, so every entry is sealed with AES-256-GCM under a key derived from your password (PBKDF2-SHA256, 210,000 rounds). A wrong password and a damaged file are told apart, and both are caught before anything changes.
+- **Safe to repeat:** messages, chats and contacts already on the phone are skipped, and the import runs in one database transaction.
+
 ## What's new in 1.1
 
 - **SOS alert**: hold the red SOS button for 3 seconds. Your name, an optional note and your GPS position
@@ -104,6 +111,7 @@ on hikes, on campus, in a building with no signal, or when the network is down.
 |---|---|
 | Identity | X25519 (key agreement) + Ed25519 (signatures), generated on the phone with Tink's primitives |
 | Key storage | Private keys encrypted with an AES-256-GCM key held in the Android Keystore |
+| Backup files | Only when you make one. Zip with a plain header (salt, iterations, password check) and every entry sealed with AES-256-GCM under PBKDF2-SHA256 (210,000 rounds) of a required password of 8+ characters. Android's automatic cloud backup stays off |
 | Address | `keyHash` = first 16 bytes of SHA-256(X25519 public ‖ Ed25519 public) |
 | 1:1 messages | Fresh ephemeral X25519 key per message → HKDF-SHA256 → AES-256-GCM, header as associated data |
 | Groups | Random 256-bit group key, sent to each member inside a 1:1 encrypted message; AES-256-GCM |

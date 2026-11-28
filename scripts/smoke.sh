@@ -83,7 +83,7 @@ alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
 launch() { adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
 # A slow CI emulator sometimes shows "<system app> isn't responding" over everything; wait it out.
-dismiss_anr() { for i in 1 2 3; do has_text "isn't responding" || return 0; tap_text "Wait"; sleep 3; done; }
+dismiss_anr() { for i in 1 2 3; do has_text "t responding" || return 0; tap_text "Wait"; sleep 3; done; }
 
 launch
 wait_for "Skip" 20 || echo "introduction never appeared"

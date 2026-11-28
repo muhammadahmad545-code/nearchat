@@ -290,6 +290,63 @@ tap_text "Chats"; sleep 2
 shot e2e-chats
 alive || fail "app is not running at the end"
 
+# --- 1.3: Appearance: draft preview, Apply, persistence after restart, reset ----------------------
+read -r NW NH <<<"$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"; NW=${NW:-1080}; NH=${NH:-1920}
+up() { adb shell input swipe $((NW/2)) $((NH*70/100)) $((NW/2)) $((NH*35/100)) 400; sleep 1; }
+to_top() { for i in 1 2 3 4 5 6 7 8; do adb shell input swipe $((NW/2)) $((NH*30/100)) $((NW/2)) $((NH*80/100)) 200; done; sleep 1; }
+# Scroll until an exact label sits in the upper part of the screen, then tap it (or where it rests at the end).
+reach_tap() {
+  local last=""
+  for i in $(seq 1 12); do
+    dump; xy=$(_find exact "$1")
+    if [ -n "$xy" ] && { [ "${xy#* }" -lt $((NH*65/100)) ] || [ "$xy" = "$last" ]; }; then adb shell input tap $xy; echo "tapped '$1' at $xy"; sleep 1; return 0; fi
+    last="$xy"; up
+  done
+  echo "could not reach '$1'"; return 1
+}
+is_selected() { dump; python3 - "$1" <<'PY'
+import re, sys, html
+xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
+for m in re.finditer(r'<node [^>]*>', xml):
+    n = m.group(0)
+    vals = [html.unescape(v) for v in re.findall(r' (?:text|content-desc)="([^"]*)"', n)]
+    if any(v == sys.argv[1] for v in vals):
+        sys.exit(0 if ('selected="true"' in n or 'checked="true"' in n) else 1)
+sys.exit(1)
+PY
+}
+find_selected() { for i in $(seq 1 10); do dump; [ -n "$(_find exact "$1")" ] && break; up; done; is_selected "$1"; }
+adb shell am force-stop "$PKG"; sleep 2
+launch; sleep 6; dismiss_anr
+tap_text "Settings"; sleep 2
+reach_tap "Appearance"; sleep 3
+expect "Nearchat, your way" 10 "Appearance screen opens with a live preview"
+shot e2e-appearance
+reach_tap "Violet accent"
+reach_tap "Manrope font"
+reach_tap "Cool background"
+reach_tap "Glass"
+reach_tap "Floating"
+shot e2e-appearance-draft
+expect "Apply" 5 "changes wait for Apply"
+tap_text "Apply"; sleep 2
+expect_not "Discard" 2 "Apply saves the draft"
+back
+shot e2e-appearance-applied
+adb shell am force-stop "$PKG"; sleep 2
+launch; sleep 6; dismiss_anr
+shot e2e-appearance-after-restart
+tap_text "Settings"; sleep 2
+reach_tap "Appearance"; sleep 3
+if find_selected "Violet accent"; then pass "accent choice survives a restart"; else fail "accent choice survives a restart"; fi
+if find_selected "Manrope font"; then pass "font choice survives a restart"; else fail "font choice survives a restart"; fi
+if find_selected "Floating"; then pass "navigation choice survives a restart"; else fail "navigation choice survives a restart"; fi
+reach_tap "Reset to default"
+tap_text "Apply"; sleep 2
+to_top
+if find_selected "Nearchat accent"; then pass "Reset to default returns to the app colour"; else fail "Reset to default returns to the app colour"; fi
+back
+
 # --- Upgrade from the released 1.0.0 keeps data (Room migration 1 -> 2) ----------------------------------
 OLD=$(ls old/*-x86_64.apk 2>/dev/null | head -1)
 if [ -n "$OLD" ]; then

@@ -116,6 +116,16 @@ private fun MainNav(activity: MainActivity) {
             val current by Prefs.profile.collectAsState()
             ProfileSetupScreen(onDone = { nav.popBackStack() }, existing = current)
         }
+        composable("appearance") {
+            val theme by Prefs.theme.collectAsState()
+            dev.basalt.ui.components.AppearanceScreen(
+                appName = "Nearchat",
+                themeMode = ThemeMode.entries[theme.coerceIn(0, 2)],
+                onThemeMode = { Prefs.setTheme(it.ordinal) },
+                onBack = { nav.popBackStack() },
+                backHandler = { enabled, back -> androidx.activity.compose.BackHandler(enabled, back) },
+            )
+        }
         composable(Routes.PERMISSIONS) { PermissionsScreen(activity, onDone = { nav.popBackStack() }, standalone = true) }
     }
 }

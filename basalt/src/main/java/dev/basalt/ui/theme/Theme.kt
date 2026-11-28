@@ -12,6 +12,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -59,66 +61,83 @@ data class BasaltPalette(
     fun soft(c: Color): Color = c.copy(alpha = if (isDark) 0.14f else 0.10f)
 
     companion object {
-        fun build(dark: Boolean, accent: BasaltAccent): BasaltPalette = if (dark) {
-            BasaltPalette(
-                isDark = true,
-                bg = Color(0xFF0C0D10),
-                surface = Color(0xFF15171B),
-                surfaceRaised = Color(0xFF1B1E23),
-                fill = Color(0xFF1F2228),
-                border = Color(0xFF262A31),
-                text = Color(0xFFECEDEF),
-                textMuted = Color(0xFF9EA4AE),
-                textFaint = Color(0xFF6A707B),
-                accent = accent.dark,
-                accentSoft = accent.dark.copy(alpha = 0.13f),
-                onAccent = accent.onAccentDark,
-                success = Color(0xFF4ADE80),
-                warning = Color(0xFFFBBF24),
-                danger = Color(0xFFF87171),
-                dangerSoft = Color(0xFFF87171).copy(alpha = 0.13f),
-                overlay = Color.Black.copy(alpha = 0.6f),
-            )
-        } else {
-            BasaltPalette(
-                isDark = false,
-                bg = Color(0xFFF6F7F9),
-                surface = Color(0xFFFFFFFF),
-                surfaceRaised = Color(0xFFFFFFFF),
-                fill = Color(0xFFF0F1F4),
-                border = Color(0xFFE3E5E9),
-                text = Color(0xFF111318),
-                textMuted = Color(0xFF5A606C),
-                textFaint = Color(0xFF8B919C),
-                accent = accent.light,
-                accentSoft = accent.light.copy(alpha = 0.09f),
-                onAccent = Color.White,
-                success = Color(0xFF15803D),
-                warning = Color(0xFFB45309),
-                danger = Color(0xFFDC2626),
-                dangerSoft = Color(0xFFDC2626).copy(alpha = 0.08f),
-                overlay = Color(0xFF111318).copy(alpha = 0.45f),
-            )
+        private fun c(vararg v: Long) = v.map { Color(it) }
+
+        /** bg, surface, surfaceRaised, fill, border for a background tone. */
+        private fun surfaces(dark: Boolean, tone: SurfaceTone, accent: Color): List<Color> {
+            val neutral = if (dark) c(0xFF0C0D10, 0xFF15171B, 0xFF1B1E23, 0xFF1F2228, 0xFF262A31) else c(0xFFF6F7F9, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFF0F1F4, 0xFFE3E5E9)
+            return when (tone) {
+                SurfaceTone.Neutral -> neutral
+                SurfaceTone.Warm -> if (dark) c(0xFF100E0C, 0xFF1A1714, 0xFF201C18, 0xFF25201B, 0xFF2E2822) else c(0xFFF8F6F2, 0xFFFFFEFB, 0xFFFFFFFF, 0xFFF2EEE7, 0xFFE6E0D6)
+                SurfaceTone.Cool -> if (dark) c(0xFF0A0E14, 0xFF121821, 0xFF172029, 0xFF1B2430, 0xFF233040) else c(0xFFF3F6FA, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFECF1F7, 0xFFDCE4EE)
+                SurfaceTone.Midnight -> if (dark) c(0xFF000000, 0xFF0E0F11, 0xFF141518, 0xFF18191C, 0xFF222428) else neutral
+                SurfaceTone.Tinted -> {
+                    val t = if (dark) 0.06f else 0.035f
+                    val k = listOf(t, t * 0.8f, t, t * 1.4f, t * 2f)
+                    neutral.mapIndexed { i, col -> androidx.compose.ui.graphics.lerp(col, accent, k[i]) }
+                }
+            }
+        }
+
+        fun build(dark: Boolean, accent: BasaltAccent, tone: SurfaceTone = SurfaceTone.Neutral): BasaltPalette {
+            val raw = if (dark) accent.dark else accent.light
+            val s = surfaces(dark, tone, raw)
+            // Hand-picked accents are already tuned; this only nudges a custom colour that would be hard to read.
+            val a = ColorMath.ensureContrast(raw, s[1], 3.0)
+            return if (dark) {
+                BasaltPalette(
+                    isDark = true,
+                    bg = s[0], surface = s[1], surfaceRaised = s[2], fill = s[3], border = s[4],
+                    text = Color(0xFFECEDEF),
+                    textMuted = Color(0xFF9EA4AE),
+                    textFaint = Color(0xFF6A707B),
+                    accent = a,
+                    accentSoft = a.copy(alpha = 0.13f),
+                    onAccent = if (ColorMath.contrast(accent.onAccentDark, a) >= 4.5) accent.onAccentDark else ColorMath.onColor(a),
+                    success = Color(0xFF4ADE80),
+                    warning = Color(0xFFFBBF24),
+                    danger = Color(0xFFF87171),
+                    dangerSoft = Color(0xFFF87171).copy(alpha = 0.13f),
+                    overlay = Color.Black.copy(alpha = 0.6f),
+                )
+            } else {
+                BasaltPalette(
+                    isDark = false,
+                    bg = s[0], surface = s[1], surfaceRaised = s[2], fill = s[3], border = s[4],
+                    text = Color(0xFF111318),
+                    textMuted = Color(0xFF5A606C),
+                    textFaint = Color(0xFF7D838E),
+                    accent = a,
+                    accentSoft = a.copy(alpha = 0.09f),
+                    onAccent = ColorMath.onColor(a),
+                    success = Color(0xFF15803D),
+                    warning = Color(0xFFB45309),
+                    danger = Color(0xFFDC2626),
+                    dangerSoft = Color(0xFFDC2626).copy(alpha = 0.08f),
+                    overlay = Color(0xFF111318).copy(alpha = 0.45f),
+                )
+            }
         }
     }
 }
 
-/** Spacing scale shared with the other Basalt apps. */
+/** Spacing scale shared with the other Basalt apps, times the Density setting. */
 object Gap {
-    val xs = 4.dp
-    val sm = 8.dp
-    val md = 12.dp
-    val lg = 16.dp
-    val xl = 24.dp
-    val xxl = 32.dp
-    val xxxl = 48.dp
+    val xs get() = BasaltLook.gap(4f).dp
+    val sm get() = BasaltLook.gap(8f).dp
+    val md get() = BasaltLook.gap(12f).dp
+    val lg get() = BasaltLook.gap(16f).dp
+    val xl get() = BasaltLook.gap(24f).dp
+    val xxl get() = BasaltLook.gap(32f).dp
+    val xxxl get() = BasaltLook.gap(48f).dp
 }
 
+/** Corner radii, times the Corners setting. */
 object Radii {
-    val sm = 8.dp
-    val md = 10.dp
-    val lg = 14.dp
-    val xl = 16.dp
+    val sm get() = BasaltLook.radius(8f).dp
+    val md get() = BasaltLook.radius(10f).dp
+    val lg get() = BasaltLook.radius(14f).dp
+    val xl get() = BasaltLook.radius(16f).dp
     val pill = 999.dp
 }
 
@@ -128,26 +147,61 @@ val Inter = FontFamily(
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold),
 )
+val Manrope = FontFamily(
+    Font(R.font.manrope_regular, FontWeight.Normal),
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_semibold, FontWeight.SemiBold),
+    Font(R.font.manrope_bold, FontWeight.Bold),
+)
+val SpaceGrotesk = FontFamily(
+    Font(R.font.space_grotesk_regular, FontWeight.Normal),
+    Font(R.font.space_grotesk_medium, FontWeight.Medium),
+    Font(R.font.space_grotesk_semibold, FontWeight.SemiBold),
+    Font(R.font.space_grotesk_bold, FontWeight.Bold),
+)
+val Lora = FontFamily(
+    Font(R.font.lora_regular, FontWeight.Normal),
+    Font(R.font.lora_medium, FontWeight.Medium),
+    Font(R.font.lora_semibold, FontWeight.SemiBold),
+    Font(R.font.lora_bold, FontWeight.Bold),
+)
 
-/** Type scale (Inter is bundled, nothing is fetched at runtime). Styles carry no colour. */
+fun fontFamilyOf(choice: FontChoice): FontFamily = when (choice) {
+    FontChoice.Inter -> Inter
+    FontChoice.Manrope -> Manrope
+    FontChoice.Grotesk -> SpaceGrotesk
+    FontChoice.Serif -> Lora
+    FontChoice.System -> FontFamily.SansSerif
+}
+
+/**
+ * Type scale in the chosen font (all bundled, nothing is fetched at runtime). Styles carry no colour.
+ * Bold text moves each weight one step heavier. Text size is applied through the font scale.
+ */
 object BasaltType {
+    private fun heavier(w: FontWeight) = if (!BasaltLook.effective.boldText) w else when (w) {
+        FontWeight.Normal -> FontWeight.Medium
+        FontWeight.Medium -> FontWeight.SemiBold
+        else -> FontWeight.Bold
+    }
+
     private fun s(size: Float, line: Float, weight: FontWeight, spacing: Float = 0f) = TextStyle(
-        fontFamily = Inter,
+        fontFamily = fontFamilyOf(BasaltLook.effective.font),
         fontSize = size.sp,
         lineHeight = line.sp,
-        fontWeight = weight,
+        fontWeight = heavier(weight),
         letterSpacing = if (spacing == 0f) 0.sp else (spacing / size).em,
     )
 
-    val hero = s(30f, 36f, FontWeight.Bold, -0.6f)
-    val display = s(26f, 32f, FontWeight.Bold, -0.5f)
-    val title = s(20f, 26f, FontWeight.SemiBold, -0.3f)
-    val heading = s(16f, 22f, FontWeight.SemiBold, -0.1f)
-    val body = s(15f, 22f, FontWeight.Normal)
-    val bodyStrong = s(15f, 22f, FontWeight.Medium)
-    val label = s(13f, 18f, FontWeight.Medium)
-    val caption = s(12.5f, 17f, FontWeight.Normal)
-    val overline = s(11f, 14f, FontWeight.SemiBold, 0.8f)
+    val hero get() = s(30f, 36f, FontWeight.Bold, -0.6f)
+    val display get() = s(26f, 32f, FontWeight.Bold, -0.5f)
+    val title get() = s(20f, 26f, FontWeight.SemiBold, -0.3f)
+    val heading get() = s(16f, 22f, FontWeight.SemiBold, -0.1f)
+    val body get() = s(15f, 22f, FontWeight.Normal)
+    val bodyStrong get() = s(15f, 22f, FontWeight.Medium)
+    val label get() = s(13f, 18f, FontWeight.Medium)
+    val caption get() = s(12.5f, 17f, FontWeight.Normal)
+    val overline get() = s(11f, 14f, FontWeight.SemiBold, 0.8f)
 }
 
 val LocalBasalt = staticCompositionLocalOf { BasaltPalette.build(true, BasaltAccent.Emerald) }
@@ -213,16 +267,24 @@ private fun typography(): Typography = Typography(
     labelSmall = BasaltType.overline,
 )
 
-/** Material 3 theme in the Basalt style. */
+/**
+ * Material 3 theme in the Basalt style. Follows Settings → Appearance ([BasaltLook]): accent,
+ * background tone, font, text size, bold text, density, corners. Call [BasaltLook.load] at start-up.
+ */
 @Composable
-fun BasaltTheme(accent: BasaltAccent, mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
+fun BasaltTheme(accent: BasaltAccent, mode: ThemeMode = ThemeMode.System, appearance: Appearance = BasaltLook.effective, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    val palette = BasaltPalette.build(dark, accent)
-    CompositionLocalProvider(LocalBasalt provides palette) {
+    val palette = BasaltPalette.build(dark, appearance.resolveAccent(accent), appearance.tone)
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalBasalt provides palette,
+        LocalAppAccent provides accent,
+        LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
+    ) {
         MaterialTheme(
             colorScheme = scheme(palette),
             typography = typography(),
@@ -231,9 +293,12 @@ fun BasaltTheme(accent: BasaltAccent, mode: ThemeMode = ThemeMode.System, conten
                 small = RoundedCornerShape(Radii.md),
                 medium = RoundedCornerShape(Radii.lg),
                 large = RoundedCornerShape(Radii.xl),
-                extraLarge = RoundedCornerShape(20.dp),
+                extraLarge = RoundedCornerShape(BasaltLook.radius(20f).dp),
             ),
             content = content,
         )
     }
 }
+
+/** The app's own accent, so the Appearance screen can offer it. */
+val LocalAppAccent = staticCompositionLocalOf { BasaltAccent.Emerald }

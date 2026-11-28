@@ -479,10 +479,13 @@ fun SettingsTab(nav: NavHostController, activity: MainActivity) {
         }
         item {
             BGroup("Appearance") {
-                BListRow("Theme", icon = Icons.Rounded.Palette)
-                Row(Modifier.padding(start = Gap.lg, end = Gap.lg, bottom = Gap.md), horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
-                    listOf("System", "Light", "Dark").forEachIndexed { i, label -> BChip(label, theme == i, { Prefs.setTheme(i) }) }
-                }
+                BListRow(
+                    "Appearance",
+                    subtitle = "${listOf("System", "Light", "Dark")[theme.coerceIn(0, 2)]} theme · colour, font, text size, layout and motion",
+                    icon = Icons.Rounded.Palette,
+                    chevron = true,
+                    onClick = { nav.navigate("appearance") { launchSingleTop = true } },
+                )
             }
         }
         item {

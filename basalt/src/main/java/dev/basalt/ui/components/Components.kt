@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -32,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
@@ -55,11 +59,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.basalt.ui.theme.Basalt
+import dev.basalt.ui.theme.BasaltLook
+import dev.basalt.ui.theme.Depth
+import dev.basalt.ui.theme.NavStyle
 import dev.basalt.ui.theme.BasaltType
 import dev.basalt.ui.theme.Gap
 import dev.basalt.ui.theme.Radii
 
-/** Flat card with a hairline border. */
+/** Card that follows the Depth setting: flat (border only), soft (gentle shadow) or glass (see-through). */
 @Composable
 fun BCard(
     modifier: Modifier = Modifier,
@@ -70,12 +77,17 @@ fun BCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = Basalt.colors
+    val depth = BasaltLook.effective.depth
     val shape = RoundedCornerShape(Radii.lg)
+    val fill = color ?: p.surface
+    val glass = depth == Depth.Glass
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (depth == Depth.Flat) Modifier else Modifier.shadow(if (glass) 2.dp else 3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = if (p.isDark) 0.5f else 0.12f))),
         shape = shape,
-        color = color ?: p.surface,
-        border = BorderStroke(1.dp, borderColor ?: p.border),
+        color = if (glass) fill.copy(alpha = if (p.isDark) 0.72f else 0.8f) else fill,
+        border = BorderStroke(1.dp, borderColor ?: if (glass) Color.White.copy(alpha = if (p.isDark) 0.09f else 0.7f) else p.border),
     ) {
         Column(
             Modifier
@@ -339,26 +351,35 @@ fun basaltFieldColors() = Basalt.colors.let { p ->
 
 data class BNavItem(val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon, val badge: Int = 0)
 
-/** Docked bottom navigation with a hairline top border. */
+/**
+ * Bottom navigation in the style chosen under Appearance → Navigation bar: labels (docked),
+ * icons only (docked) or floating (a rounded bar lifted off the bottom edge).
+ */
 @Composable
 fun BNavBar(items: List<BNavItem>, index: Int, onSelect: (Int) -> Unit) {
     val p = Basalt.colors
-    Column {
-        BDivider()
-        NavigationBar(containerColor = p.surface, tonalElevation = 0.dp) {
+    val style = BasaltLook.effective.nav
+    val floating = style == NavStyle.Floating
+    val bar: @Composable () -> Unit = {
+        NavigationBar(
+            containerColor = if (floating) p.surfaceRaised else p.surface,
+            tonalElevation = 0.dp,
+            windowInsets = if (floating) WindowInsets(0, 0, 0, 0) else NavigationBarDefaults.windowInsets,
+        ) {
             items.forEachIndexed { i, item ->
                 NavigationBarItem(
                     selected = i == index,
                     onClick = { onSelect(i) },
                     icon = {
                         Box {
-                            Icon(if (i == index) item.selectedIcon else item.icon, contentDescription = null)
+                            Icon(if (i == index) item.selectedIcon else item.icon, contentDescription = if (style == NavStyle.Icons) item.label else null)
                             if (item.badge > 0) {
                                 Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(p.accent))
                             }
                         }
                     },
-                    label = { Text(item.label, style = BasaltType.label.copy(fontSize = 12.sp)) },
+                    label = if (style == NavStyle.Icons) null else ({ Text(item.label, style = BasaltType.label.copy(fontSize = 12.sp)) }),
+                    alwaysShowLabel = style != NavStyle.Icons,
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = p.accent,
                         selectedTextColor = p.text,
@@ -369,6 +390,29 @@ fun BNavBar(items: List<BNavItem>, index: Int, onSelect: (Int) -> Unit) {
                 )
             }
         }
+    }
+    if (!floating) {
+        Column {
+            BDivider()
+            bar()
+        }
+        return
+    }
+    val shape = RoundedCornerShape(BasaltLook.radius(26f).dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(p.bg)
+            .navigationBarsPadding()
+            .padding(start = Gap.lg, end = Gap.lg, top = Gap.xs, bottom = Gap.sm),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .shadow(12.dp, shape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = if (p.isDark) 0.6f else 0.2f))
+                .clip(shape)
+                .border(1.dp, p.text.copy(alpha = 0.06f), shape),
+        ) { bar() }
     }
 }
 

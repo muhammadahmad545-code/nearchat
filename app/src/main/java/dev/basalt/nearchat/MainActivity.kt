@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class NearchatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        dev.basalt.ui.theme.BasaltLook.load(this)
         Mesh.init(this)
     }
 }

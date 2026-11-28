@@ -190,6 +190,8 @@ expect "New chat" 10 "New chat shortcut opens the contact picker"
 # --- 1.2: backup to a file, then restore on a "new phone" (app data cleared) ------------------------
 # Saves a password-protected backup through Android's Save screen, wipes the app's data, restores it
 # from the setup screen (wrong password first), and checks the same identity and messages came back.
+# Escape would close the password dialog; Back only while the keyboard is up just hides it.
+ime_hide() { adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent 4; sleep 1; }
 tap_any() { tap_text "$1" || tap_text "$(echo "$1" | tr '[:lower:]' '[:upper:]')"; }
 # Scroll until the text shows, then a little more so it is clear of the bottom tab bar.
 reach() { swipe_to "$1" >/dev/null; adb shell input swipe 540 1400 540 1000 300; sleep 1; }
@@ -208,13 +210,13 @@ tap_text "Back up to a file"; sleep 5
 shot e2e-backup-save-screen
 tap_any "Save"; sleep 3
 expect "Protect this backup" 10 "backup asks for a password"
-tap_class EditText 0; type_text "short"; tap_class EditText 1; type_text "short"; hide_keyboard
+tap_class EditText 0; type_text "short"; tap_class EditText 1; type_text "short"; ime_hide
 tap_text "Save backup"; sleep 2
 expect "at least 8 characters" 5 "a short password is refused"
 tap_class EditText 0; adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
 type_text "secret123"
 tap_class EditText 1; adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
-type_text "secret123"; hide_keyboard
+type_text "secret123"; ime_hide
 tap_text "Save backup"; sleep 3
 expect "are in the file" 40 "backup saved through Android's Save screen"
 shot e2e-backup-saved
@@ -241,11 +243,11 @@ shot e2e-restore-picker
 NAME=$(basename "${BACKUP:-nearchat-backup.zip}")
 open_backup_file "$NAME"
 expect "Backup password" 15 "the backup asks for its password"
-tap_class EditText 0; type_text "wrongpass1"; hide_keyboard
+tap_class EditText 0; type_text "wrongpass1"; ime_hide
 tap_text "Open backup"; sleep 5
 expect "That password is not right" 20 "a wrong password is refused"
 tap_class EditText 0; adb shell input keyevent KEYCODE_MOVE_END; for i in $(seq 1 12); do adb shell input keyevent KEYCODE_DEL; done
-type_text "secret123"; hide_keyboard
+type_text "secret123"; ime_hide
 tap_text "Open backup"; sleep 5
 expect "Restore this backup?" 20 "the right password opens the backup"
 expect "becomes Ava Test again" 3 "a fresh phone takes over the backed-up identity"
@@ -273,7 +275,7 @@ tap_text "Settings"; sleep 2
 reach "Restore from a backup"
 tap_text "Restore from a backup"; sleep 5
 open_backup_file "$NAME"
-tap_class EditText 0; type_text "secret123"; hide_keyboard
+tap_class EditText 0; type_text "secret123"; ime_hide
 tap_text "Open backup"; sleep 5
 expect "0 not on this phone yet" 20 "a second restore finds nothing new"
 tap_text "Restore"; sleep 3

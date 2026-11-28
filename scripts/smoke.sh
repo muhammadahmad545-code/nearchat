@@ -82,13 +82,17 @@ expect_not() { sleep "${2:-3}"; if has_text "$1"; then fail "$3 (still saw '$1')
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
 launch() { adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
+# A slow CI emulator sometimes shows "<system app> isn't responding" over everything; wait it out.
+dismiss_anr() { for i in 1 2 3; do has_text "isn't responding" || return 0; tap_text "Wait"; sleep 3; done; }
 
 launch
 wait_for "Skip" 20 || echo "introduction never appeared"
 shot 1-launch
+dismiss_anr
 tap_text "Skip" || echo "no Skip found"
 sleep 2
 # Some apps show one setup screen after the introduction (scripts/after-intro.sh handles it).
+dismiss_anr
 [ -f scripts/after-intro.sh ] && source scripts/after-intro.sh
 wait_for "$EXPECT" 20 || echo "EXPECTED TEXT NOT FOUND AFTER INTRO: $EXPECT"
 sleep 3

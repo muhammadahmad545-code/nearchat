@@ -82,6 +82,20 @@ object GitHub {
         )
     }
 
+    /**
+     * Release notes as a person should see them: no "Full Changelog" link, no GitHub or compare URLs,
+     * no markdown markers. Empty when nothing meaningful is left.
+     */
+    fun cleanNotes(notes: String): String {
+        var t = notes.replace(Regex("\\*\\*Full Changelog\\*\\*.*", RegexOption.DOT_MATCHES_ALL), "")
+        t = t.replace(Regex("https?://\\S+"), "")
+        t = t.replace(Regex("^#+\\s*", RegexOption.MULTILINE), "")
+        t = t.replace("**", "").replace("__", "")
+        t = t.replace(Regex("^\\s*[*-]\\s+", RegexOption.MULTILINE), "• ")
+        val lines = t.lines().map { it.trimEnd() }.filter { it.isNotBlank() && it.trim() != "•" }
+        return lines.joinToString("\n").trim()
+    }
+
     fun formatBytes(bytes: Long): String = when {
         bytes <= 0 -> "0 B"
         bytes < 1024 -> "$bytes B"
@@ -117,4 +131,35 @@ sealed interface CheckResult {
     data object UpToDate : CheckResult
     data class Available(val update: UpdateInfo) : CheckResult
     data class Unavailable(val reason: Reason) : CheckResult
+}
+
+/** What the updater should show for a DownloadManager job (status codes from DownloadManager). */
+sealed interface DownloadView {
+    data class Running(val progress: Float) : DownloadView
+    data object Done : DownloadView
+    data object Failed : DownloadView
+    data object Missing : DownloadView
+}
+
+object DownloadStatus {
+    const val PENDING = 1
+    const val RUNNING = 2
+    const val PAUSED = 4
+    const val SUCCESSFUL = 8
+    const val FAILED = 16
+
+    /**
+     * Pending, running and paused (DownloadManager pauses for a lost connection or a sleeping
+     * phone and resumes by itself) all count as still downloading, never as an error.
+     */
+    fun map(status: Int?, downloaded: Long, total: Long, expected: Long): DownloadView {
+        val size = if (total > 0) total else expected
+        return when (status) {
+            null -> DownloadView.Missing
+            SUCCESSFUL -> DownloadView.Done
+            FAILED -> DownloadView.Failed
+            PENDING, RUNNING, PAUSED -> DownloadView.Running(if (size > 0) (downloaded.toFloat() / size).coerceIn(0f, 1f) else 0f)
+            else -> DownloadView.Running(0f)
+        }
+    }
 }

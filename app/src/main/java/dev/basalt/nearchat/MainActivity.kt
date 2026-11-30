@@ -51,6 +51,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        // CI only: `adb shell am start ... --es basalt.update_test 1` lets the emulator test a real background update.
+        if (intent?.getStringExtra("basalt.update_test") == "1") BasaltUpdater.enableTestMode()
         intent?.data?.let { uri -> if (uri.scheme == "nearchat") pendingLink.value = (uri.host ?: "") + (uri.path ?: "") }
     }
 

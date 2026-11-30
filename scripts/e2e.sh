@@ -347,6 +347,39 @@ to_top
 if find_selected "Nearchat accent"; then pass "Reset to default returns to the app colour"; else fail "Reset to default returns to the app colour"; fi
 back
 
+# --- 1.4: Updates: version and size, a real Check button, and a download that survives sleep ---------
+adb shell am force-stop "$PKG"; sleep 2
+launch; sleep 6; dismiss_anr
+tap_text "Settings"; sleep 2
+swipe_to "Check for updates" >/dev/null
+dump
+if grep -qE 'text="Version [0-9.]+ · [0-9.]+ MB"' /tmp/ui.xml; then pass "updates row shows the version and app size"; else fail "updates row shows the version and app size"; fi
+if [ -n "$(_find exact "Check")" ]; then pass "updates row has a Check button"; else fail "updates row has a Check button"; fi
+if has_text "Release notes" || has_text "checks each time"; then fail "updates section has no developer details"; else pass "updates section has no developer details"; fi
+shot e2e-updates-row
+
+# Treat the latest release as new (adb-only hook), start the download, then leave and let the phone sleep.
+adb shell am start -n "$PKG/dev.basalt.nearchat.MainActivity" --es basalt.update_test 1 >/dev/null 2>&1; sleep 8
+tap_text "Settings"; sleep 2
+swipe_to "Update" >/dev/null
+expect "is available" 20 "the latest release is offered (test mode)"
+shot e2e-update-available
+tap_text "Update"; sleep 1
+shot e2e-update-downloading
+if has_text "continues in the background" || has_text "ready to install"; then pass "download starts and says it continues in the background"; else fail "download starts and says it continues in the background"; fi
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell input keyevent 223; sleep 20
+adb shell input keyevent 224; sleep 2
+adb shell input keyevent 82; sleep 1
+adb shell dumpsys notification --noredact > "$OUT/notifications-update.txt" 2>/dev/null
+launch; sleep 5; dismiss_anr
+tap_text "Settings"; sleep 2
+swipe_to "Install update" >/dev/null
+expect "Install update" 30 "after leaving the app and sleeping, the update is ready to install"
+expect_not "Update problem" 1 "no error after the phone slept"
+shot e2e-update-ready
+grep -q "Update ready" "$OUT/notifications-update.txt" && pass "Update ready notification was posted" || echo "note: no Update ready notification (notifications may be off on the emulator)"
+
 # --- Upgrade from the released 1.0.0 keeps data (Room migration 1 -> 2) ----------------------------------
 OLD=$(ls old/*-x86_64.apk 2>/dev/null | head -1)
 if [ -n "$OLD" ]; then

@@ -13,8 +13,8 @@ android {
         applicationId = "dev.basalt.nearchat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
     }
 
     // CI provides the suite's release key through environment variables; otherwise the debug key is used.

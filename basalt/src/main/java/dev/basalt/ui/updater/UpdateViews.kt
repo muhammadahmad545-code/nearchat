@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import dev.basalt.ui.components.BButton
 import dev.basalt.ui.components.BButtonVariant
 import dev.basalt.ui.components.BCard
-import dev.basalt.ui.components.BDivider
 import dev.basalt.ui.components.BGroup
 import dev.basalt.ui.components.BListRow
 import dev.basalt.ui.components.BProgressBar
@@ -51,7 +51,7 @@ fun UpdateCard(showUpToDate: Boolean = false, modifier: Modifier = Modifier.padd
         UpdatePhase.Idle -> null
         UpdatePhase.Checking -> if (showUpToDate) ({ StatusRow(null, "Checking for updates…", p.textMuted, busy = true) }) else null
         UpdatePhase.UpToDate -> if (showUpToDate) ({
-            StatusRow(Icons.Rounded.CheckCircle, "You're on the latest version (${BasaltUpdater.currentVersion})", p.success)
+            StatusRow(Icons.Rounded.CheckCircle, "You're on the latest version", p.success)
         }) else null
         UpdatePhase.Error -> ({
             Column {
@@ -70,28 +70,36 @@ fun UpdateCard(showUpToDate: Boolean = false, modifier: Modifier = Modifier.padd
             val u = s.update!!
             ({
                 Column {
-                    StatusRow(Icons.Rounded.AutoAwesome, "Version ${u.version} is available", p.accent)
+                    when (s.phase) {
+                        UpdatePhase.Ready -> StatusRow(Icons.Rounded.CheckCircle, "Version ${u.version} is ready to install", p.accent)
+                        else -> StatusRow(Icons.Rounded.AutoAwesome, "Version ${u.version} is available", p.accent)
+                    }
                     Spacer(Modifier.height(Gap.xs))
-                    Text("You have ${BasaltUpdater.currentVersion} · ${GitHub.formatBytes(u.sizeBytes)}", style = BasaltType.caption, color = p.textMuted)
-                    val notes = u.notes.replace(Regex("\\*\\*Full Changelog\\*\\*.*", RegexOption.DOT_MATCHES_ALL), "")
-                        .replace(Regex("^#+\\s*", RegexOption.MULTILINE), "").trim()
-                    if (notes.isNotEmpty()) {
-                        Spacer(Modifier.height(Gap.sm))
-                        Text(notes, maxLines = 6, overflow = TextOverflow.Ellipsis, style = BasaltType.body.copy(fontSize = 14.sp), color = p.textMuted)
+                    Text("You have ${BasaltUpdater.currentVersion} · ${GitHub.formatBytes(u.sizeBytes)} download", style = BasaltType.caption, color = p.textMuted)
+                    if (s.phase == UpdatePhase.Available) {
+                        val notes = GitHub.cleanNotes(u.notes)
+                        if (notes.isNotEmpty()) {
+                            Spacer(Modifier.height(Gap.sm))
+                            Text(notes, maxLines = 4, overflow = TextOverflow.Ellipsis, style = BasaltType.body.copy(fontSize = 14.sp), color = p.textMuted)
+                        }
                     }
                     Spacer(Modifier.height(Gap.md))
                     when (s.phase) {
                         UpdatePhase.Downloading -> {
                             BProgressBar(s.progress)
+                            Spacer(Modifier.height(Gap.xs))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Downloading… ${(s.progress * 100).toInt()}%", style = BasaltType.caption, color = p.textMuted, modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Downloading… ${(s.progress * 100).toInt()}%", style = BasaltType.caption, color = p.text)
+                                    Text("You can leave the app — the download continues in the background.", style = BasaltType.caption, color = p.textMuted)
+                                }
                                 BButton("Cancel", { BasaltUpdater.cancel() }, variant = BButtonVariant.Ghost)
                             }
                         }
                         UpdatePhase.Ready -> {
                             if (s.needsPermission) {
                                 Text(
-                                    "Allow this app to install updates in the screen that opened, then come back and tap Install.",
+                                    "Allow this app to install updates in the screen that opened, then come back and tap Install update.",
                                     style = BasaltType.caption, color = p.warning, modifier = Modifier.padding(bottom = Gap.sm),
                                 )
                             }
@@ -122,32 +130,28 @@ private fun StatusRow(icon: ImageVector?, text: String, color: Color, busy: Bool
     }
 }
 
-/** Settings block: a "Check for updates" row, release notes and the status card. */
+/** Settings block: "Check for updates" with the installed version and size, a Check button, and the status card. */
 @Composable
 fun UpdatesSection(title: String = "Updates") {
     val s by BasaltUpdater.state.collectAsState()
-    val p = Basalt.colors
-    val ctx = LocalContext.current
     val checking = s.phase == UpdatePhase.Checking
+    val size = remember { BasaltUpdater.installedSize }
     Column {
         BGroup(title = title) {
             BListRow(
                 title = "Check for updates",
-                subtitle = "Version ${BasaltUpdater.currentVersion.ifEmpty { "—" }} · checks each time the app opens (needs internet)",
+                subtitle = "Version ${BasaltUpdater.currentVersion.ifEmpty { "—" }}" + (if (size > 0) " · ${GitHub.formatBytes(size)}" else ""),
                 icon = Icons.Rounded.SystemUpdate,
                 trailing = {
-                    if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
-                    else Text("Check", style = BasaltType.label, color = p.accent)
+                    BButton(
+                        "Check",
+                        { BasaltUpdater.check() },
+                        icon = Icons.Rounded.Refresh,
+                        variant = BButtonVariant.Secondary,
+                        busy = checking,
+                        enabled = !checking && s.phase != UpdatePhase.Downloading,
+                    )
                 },
-                onClick = if (checking) null else ({ BasaltUpdater.check() }),
-            )
-            BDivider()
-            BListRow(
-                title = "Release notes",
-                subtitle = "All versions on GitHub",
-                icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                chevron = true,
-                onClick = { BasaltUpdater.openReleases(ctx) },
             )
         }
         Spacer(Modifier.height(Gap.md))

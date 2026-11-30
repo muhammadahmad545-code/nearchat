@@ -78,4 +78,22 @@ class GitHubTest {
         assertEquals("2 KB", GitHub.formatBytes(2048))
         assertEquals("1.5 MB", GitHub.formatBytes(1024 * 1024 * 3 / 2))
     }
+
+    @Test fun cleansReleaseNotesForPeople() {
+        assertEquals("", GitHub.cleanNotes("**Full Changelog**: https://github.com/a/b/compare/v1.2.0...v1.3.0"))
+        assertEquals(
+            "What's new\n• Backup to a file\n• Faster search",
+            GitHub.cleanNotes("## What's new\n- **Backup** to a file\n* Faster search\n\n**Full Changelog**: https://github.com/x/y/compare/a...b"),
+        )
+        assertEquals("See", GitHub.cleanNotes("See https://github.com/x/y/releases"))
+    }
+
+    @Test fun downloadStatesNeverTurnASleepIntoAnError() {
+        assertEquals(DownloadView.Running(0.5f), DownloadStatus.map(DownloadStatus.RUNNING, 50, 100, 0))
+        assertEquals(DownloadView.Running(0.25f), DownloadStatus.map(DownloadStatus.PAUSED, 25, -1, 100))
+        assertEquals(DownloadView.Running(0f), DownloadStatus.map(DownloadStatus.PENDING, 0, -1, 0))
+        assertEquals(DownloadView.Done, DownloadStatus.map(DownloadStatus.SUCCESSFUL, 100, 100, 100))
+        assertEquals(DownloadView.Failed, DownloadStatus.map(DownloadStatus.FAILED, 10, 100, 100))
+        assertEquals(DownloadView.Missing, DownloadStatus.map(null, 0, 0, 0))
+    }
 }

@@ -8,6 +8,11 @@ Part of the <b>Basalt</b> suite of offline Android apps.</p>
 
 ---
 
+## What's new in 1.4
+
+- **Updates keep downloading in the background:** after you tap Update you can leave the app or let the phone sleep; Android's download manager carries on (progress shows in the notification shade) and, when notifications are allowed, a *Update ready — tap to install* notification appears. Reopening the app shows *Install update*, never an error, and a dropped connection is retried automatically.
+- **Simpler Updates section:** *Check for updates* shows the installed version and its size, with a proper Check button. The update card shows short, cleaned-up notes before downloading and only the progress while downloading.
+
 ## What's new in 1.3
 
 - **Appearance, your way:** Settings → Appearance. Theme (system, light, dark), 12 accent colours or any colour from the picker, background tone (neutral, warm, cool, tinted, pure black), font (Inter, Manrope, Space Grotesk, Lora or the system font), text size and bold text, density, corner shape, depth (flat, soft shadows or glass), navigation bar style and animations.

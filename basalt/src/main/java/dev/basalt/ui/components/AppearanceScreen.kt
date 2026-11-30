@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +61,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -161,8 +164,7 @@ fun AppearanceScreen(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .selectable(selected = selected, role = Role.RadioButton) { draft = draft.copy(font = f) }
-                                .semantics { contentDescription = "${f.label} font" }
+                                .choice("${f.label} font", selected) { draft = draft.copy(font = f) }
                                 .padding(horizontal = Gap.lg, vertical = Gap.md),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -187,8 +189,7 @@ fun AppearanceScreen(
                                     .height(64.dp)
                                     .clip(RoundedCornerShape(Radii.md))
                                     .background(if (selected) p.accentSoft else Color.Transparent)
-                                    .selectable(selected = selected, role = Role.RadioButton) { draft = draft.copy(textScale = k) }
-                                    .semantics { contentDescription = "Text size ${(k * 100).roundToInt()} percent" }
+                                    .choice("Text size ${(k * 100).roundToInt()} percent", selected) { draft = draft.copy(textScale = k) }
                                     .padding(bottom = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Bottom,
@@ -267,6 +268,20 @@ fun AppearanceScreen(
     }
 }
 
+/**
+ * One tappable option with a single accessibility node: its label, whether it is selected, and a
+ * click action, so TalkBack reads "Violet accent, selected" and the state is never on another node.
+ */
+private fun Modifier.choice(label: String, selected: Boolean, onSelect: () -> Unit): Modifier =
+    this
+        .pointerInput(onSelect) { detectTapGestures { onSelect() } }
+        .clearAndSetSemantics {
+            contentDescription = label
+            this.selected = selected
+            role = Role.RadioButton
+            onClick(label = label) { onSelect(); true }
+        }
+
 @Composable
 private fun Section(title: String) {
     Text(title.uppercase(), style = BasaltType.overline, color = Basalt.colors.textFaint, modifier = Modifier.padding(top = Gap.md, start = Gap.xs))
@@ -287,8 +302,7 @@ private fun <T> Segments(options: List<Pair<T, String>>, value: T, onChange: (T)
                     .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape((Radii.md.value - 3f).coerceAtLeast(4f).dp))
                     .background(if (selected) (if (p.isDark) p.surfaceRaised else p.surface) else Color.Transparent)
-                    .selectable(selected = selected, role = Role.RadioButton) { onChange(v) }
-                    .semantics { contentDescription = label },
+                    .choice(label, selected) { onChange(v) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label, style = BasaltType.label, color = if (selected) p.text else p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -321,8 +335,7 @@ private fun Accents(appName: String, draft: Appearance, onPick: (String) -> Unit
         Column(
             Modifier
                 .width(56.dp)
-                .selectable(selected = custom != null, role = Role.Button) { picker = true }
-                .semantics { contentDescription = "Custom accent colour" },
+                .choice("Custom accent colour", custom != null) { picker = true },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.size(44.dp).border(2.dp, if (custom != null) p.accent else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
@@ -349,8 +362,7 @@ private fun Swatch(id: String, color: Color, label: String, selected: Boolean, o
     Column(
         Modifier
             .width(56.dp)
-            .selectable(selected = selected, role = Role.RadioButton) { onPick(id) }
-            .semantics { contentDescription = "$label accent" },
+            .choice("$label accent", selected) { onPick(id) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(44.dp).border(2.dp, if (selected) color else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
@@ -374,8 +386,7 @@ private fun Tones(draft: Appearance, onPick: (SurfaceTone) -> Unit) {
             Column(
                 Modifier
                     .weight(1f)
-                    .selectable(selected = selected, role = Role.RadioButton) { onPick(t) }
-                    .semantics { contentDescription = "${t.label} background" },
+                    .choice("${t.label} background", selected) { onPick(t) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(

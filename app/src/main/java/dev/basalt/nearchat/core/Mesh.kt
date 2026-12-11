@@ -311,6 +311,8 @@ object Mesh : TransportListener, NodeListener {
     }
 
     private suspend fun handle(m: Incoming, type: String, o: JSONObject) {
+        // Blocked contacts are ignored everywhere, except SOS alerts, which always get through.
+        if (type != Protocol.SOS && db.contacts().isBlocked(m.senderHash) == true) return
         val name = o.optString("n", "Someone").take(40)
         when (type) {
             Protocol.TEXT -> {
@@ -544,6 +546,7 @@ object Mesh : TransportListener, NodeListener {
         db.chats().touch(msg.chatId, maxOf(msg.createdAt, System.currentTimeMillis()), preview(msg), if (viewing || msg.chatId == PUBLIC_CHAT) 0 else 1)
         if (!viewing && !quiet && msg.chatId != PUBLIC_CHAT) {
             val chat = db.chats().chat(msg.chatId)
+            if (chat?.muted == true) return
             val title = if (chat?.type == ChatType.GROUP) "${msg.senderName} · ${chat.title}" else (chat?.title ?: msg.senderName)
             Notifier.message(msg.chatId, title, preview(msg))
         }
@@ -953,6 +956,33 @@ object Mesh : TransportListener, NodeListener {
     }
 
     suspend fun declineRequest(hash: String) = withContext(serial) { db.contacts().deleteRequest(hash) }
+
+    suspend fun setPinned(chatId: String, pinned: Boolean) = withContext(serial) { db.chats().setPinned(chatId, pinned) }
+
+    suspend fun setMuted(chatId: String, muted: Boolean) = withContext(serial) {
+        db.chats().setMuted(chatId, muted)
+        if (muted) Notifier.cancel(chatId)
+    }
+
+    suspend fun setBlocked(hash: String, blocked: Boolean) = withContext(serial) {
+        db.contacts().setBlocked(hash, blocked)
+        if (blocked) Notifier.cancel(hash)
+    }
+
+    /** A name for this contact on this phone. Blank goes back to the name they chose. */
+    suspend fun rename(hash: String, nickname: String) = withContext(serial) {
+        val clean = nickname.trim().take(40).ifEmpty { null }
+        db.contacts().setNickname(hash, clean)
+        val contact = db.contacts().contact(hash) ?: return@withContext
+        if (db.chats().chat(hash) != null) db.chats().setTitle(hash, contact.displayName)
+    }
+
+    /** Sends a failed text message again (the failed copy is replaced). */
+    suspend fun retry(m: Message): String? {
+        if (!m.outgoing || m.kind != MsgKind.TEXT || m.status != MsgStatus.FAILED) return "Only failed text messages can be sent again."
+        withContext(serial) { db.chats().deleteMessage(m.id) }
+        return sendText(m.chatId, m.body)
+    }
 
     suspend fun deleteContact(hash: String) = withContext(serial) {
         db.contacts().delete(hash)

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -381,6 +382,7 @@ fun MessageActionsSheet(
     onDelete: () -> Unit,
     onInfo: () -> Unit,
     onCopy: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     val p = Basalt.colors
     val canChange = m.outgoing && !m.deleted && MessageOps.canEditOwn(m.createdAt, System.currentTimeMillis())
@@ -396,6 +398,9 @@ fun MessageActionsSheet(
             }
         }
         Spacer(Modifier.height(Gap.md))
+        if (m.outgoing && m.status == MsgStatus.FAILED && m.kind == MsgKind.TEXT) {
+            BListRow("Send again", subtitle = "This message did not go out", icon = Icons.Rounded.Refresh, onClick = onRetry)
+        }
         if (!m.deleted) BListRow("Reply", icon = Icons.AutoMirrored.Rounded.Reply, onClick = onReply)
         if (m.kind == MsgKind.TEXT && !m.deleted) BListRow("Copy text", icon = Icons.Rounded.ContentCopy, onClick = onCopy)
         if (canChange && m.kind == MsgKind.TEXT) BListRow("Edit", subtitle = "For 15 minutes after sending", icon = Icons.Rounded.Edit, onClick = onEdit)

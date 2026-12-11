@@ -54,4 +54,19 @@ class MigrationTest {
             assertTrue(cols.containsAll(listOf("replyTo", "replyPreview", "reactions", "edited", "deleted", "deliveredAt", "seenAt", "hops", "lat", "lon", "extra", "reported")))
         }
     }
+
+    @Test fun version3AddsPinMuteBlockAndNickname() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { c ->
+            val st = c.createStatement()
+            v1.forEach { st.execute(it) }
+            Migrations.V1_TO_V2.forEach { st.execute(it) }
+            st.execute("INSERT INTO contacts VALUES ('h1','Ben','x','e',1,2,'',10)")
+            st.execute("INSERT INTO chats VALUES ('h1',0,'Ben',NULL,NULL,0,20,'hi',1)")
+            Migrations.V2_TO_V3.forEach { st.execute(it) }
+            st.executeQuery("SELECT pinned, muted FROM chats WHERE id='h1'").use { assertTrue(it.next()); assertEquals(0, it.getInt(1)); assertEquals(0, it.getInt(2)) }
+            st.executeQuery("SELECT blocked, nickname, name FROM contacts WHERE hash='h1'").use {
+                assertTrue(it.next()); assertEquals(0, it.getInt(1)); assertNull(it.getString(2)); assertEquals("Ben", it.getString(3))
+            }
+        }
+    }
 }

@@ -81,11 +81,14 @@ fun timeLabel(ms: Long, now: Long = System.currentTimeMillis()): String {
     if (ms <= 0) return ""
     val a = Calendar.getInstance().apply { timeInMillis = ms }
     val b = Calendar.getInstance().apply { timeInMillis = now }
+    val y = Calendar.getInstance().apply { timeInMillis = now; add(Calendar.DAY_OF_YEAR, -1) }
+    fun same(x: Calendar, z: Calendar) = x.get(Calendar.YEAR) == z.get(Calendar.YEAR) && x.get(Calendar.DAY_OF_YEAR) == z.get(Calendar.DAY_OF_YEAR)
     return when {
-        a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR) ->
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+        same(a, b) -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+        same(a, y) -> "Yesterday"
         now - ms < 6L * 86_400_000 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(ms))
-        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
+        a.get(Calendar.YEAR) == b.get(Calendar.YEAR) -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
+        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
     }
 }
 

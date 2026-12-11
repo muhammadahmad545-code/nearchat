@@ -40,6 +40,7 @@ tap_class EditText 0; type_text "Hello everyone"
 tap_text "Send"; sleep 3
 hide_keyboard
 expect "Hello everyone" 10 "message shows in the Nearby room"
+expect "Today" 5 "messages are grouped under a Today divider"
 shot e2e-room
 back; sleep 1
 has_text "Nearby room" || back

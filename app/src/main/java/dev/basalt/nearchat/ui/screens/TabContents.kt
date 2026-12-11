@@ -1,5 +1,11 @@
 package dev.basalt.nearchat.ui.screens
 
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PushPin
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -77,6 +83,7 @@ import dev.basalt.nearchat.core.Peer
 import dev.basalt.nearchat.core.Prefs
 import dev.basalt.nearchat.data.Chat
 import dev.basalt.nearchat.data.ChatType
+import dev.basalt.nearchat.data.Contact
 import dev.basalt.nearchat.mesh.Crypto
 import dev.basalt.nearchat.ui.Avatar
 import dev.basalt.nearchat.ui.openChat
@@ -117,6 +124,27 @@ fun ChatsTab(nav: NavHostController) {
     LaunchedEffect(q) { matches = if (q.isBlank()) emptySet() else Mesh.db.chats().chatsMatching(q.trim()).toSet() }
     val all = chats ?: emptyList()
     val shown = if (q.isBlank()) all else all.filter { it.title.contains(q.trim(), ignoreCase = true) || it.id in matches }
+    var options by remember { mutableStateOf<Chat?>(null) }
+    var confirmDelete by remember { mutableStateOf<Chat?>(null) }
+    val scope = rememberCoroutineScope()
+    options?.let { c ->
+        ChatOptionsSheet(
+            c,
+            onDismiss = { options = null },
+            onPin = { options = null; scope.launch { Mesh.setPinned(c.id, !c.pinned) } },
+            onMute = { options = null; scope.launch { Mesh.setMuted(c.id, !c.muted) } },
+            onDelete = { options = null; confirmDelete = c },
+        )
+    }
+    confirmDelete?.let { c ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete this chat?") },
+            text = { Text("All messages with ${c.title} are deleted from this phone. ${if (c.type == ChatType.GROUP) "You stay in the group." else "The contact stays."}") },
+            confirmButton = { TextButton(onClick = { scope.launch { Mesh.deleteChat(c.id) }; confirmDelete = null }) { Text("Delete", color = p.danger) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
     TabPage("Chats", subtitle = inRangeLabel(count), actions = { SosButton(nav) }) {
         item { UpdateCard() }
         if (all.isNotEmpty()) item {
@@ -136,36 +164,89 @@ fun ChatsTab(nav: NavHostController) {
             }
             shown.isEmpty() -> item { Text("No chats match \"$q\".", style = BasaltType.body, color = p.textMuted, modifier = Modifier.padding(Gap.lg)) }
             else -> item {
+                // Two chats with the same name get a short id, so they can be told apart.
+                val dupes = all.groupBy { it.title.trim().lowercase() }.filterValues { it.size > 1 }.keys
                 BGroup {
                     shown.forEachIndexed { i, c ->
                         if (i > 0) BDivider()
-                        ChatRow(c) { nav.openChat(c.id) }
+                        ChatRow(c, showId = c.title.trim().lowercase() in dupes, onLongClick = { options = c }) { nav.openChat(c.id) }
                     }
                 }
+                Text(
+                    "Long-press a chat to pin it, mute it or delete it.",
+                    style = BasaltType.caption, color = p.textFaint, modifier = Modifier.padding(Gap.sm),
+                )
             }
         }
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatRow(c: Chat, onClick: () -> Unit) {
+private fun ChatOptionsSheet(c: Chat, onDismiss: () -> Unit, onPin: () -> Unit, onMute: () -> Unit, onDelete: () -> Unit) {
+    val p = Basalt.colors
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.surfaceRaised) {
+        Text(c.title, style = BasaltType.heading, color = p.text, modifier = Modifier.padding(horizontal = Gap.lg, vertical = Gap.sm))
+        BListRow(if (c.pinned) "Unpin" else "Pin to top", icon = Icons.Rounded.PushPin, onClick = onPin)
+        BListRow(
+            if (c.muted) "Turn notifications back on" else "Mute notifications",
+            subtitle = if (c.muted) null else "Messages still arrive and show as unread",
+            icon = if (c.muted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+            onClick = onMute,
+        )
+        BListRow("Delete chat", icon = Icons.Rounded.DeleteOutline, danger = true, onClick = onDelete)
+        Spacer(Modifier.height(Gap.xl))
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ContactOptionsSheet(c: Contact, onDismiss: () -> Unit, onRename: () -> Unit, onBlock: () -> Unit, onRemove: () -> Unit) {
+    val p = Basalt.colors
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.surfaceRaised) {
+        Text(c.displayName, style = BasaltType.heading, color = p.text, modifier = Modifier.padding(horizontal = Gap.lg, vertical = Gap.sm))
+        BListRow("Rename", subtitle = "A name only you see", icon = Icons.Rounded.DriveFileRenameOutline, onClick = onRename)
+        BListRow(
+            if (c.blocked) "Unblock" else "Block",
+            subtitle = if (c.blocked) "Their messages and calls reach you again" else "Ignore their messages, calls and requests. SOS alerts still get through.",
+            icon = Icons.Rounded.Block,
+            danger = !c.blocked,
+            maxSubtitleLines = 3,
+            onClick = onBlock,
+        )
+        BListRow("Remove contact", icon = Icons.Rounded.DeleteOutline, danger = true, onClick = onRemove)
+        Spacer(Modifier.height(Gap.xl))
+    }
+}
+
+/** Short id from a chat or contact key, e.g. "A1B2", shown when two names are the same. */
+fun shortId(id: String): String = id.filter { it.isLetterOrDigit() }.take(4).uppercase()
+
+@Composable
+private fun ChatRow(c: Chat, showId: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = Basalt.colors
     BListRow(
-        title = c.title,
+        title = if (showId) "${c.title} · ${shortId(c.id)}" else c.title,
         subtitle = c.lastPreview.ifEmpty { if (c.type == ChatType.GROUP) "Group" else "Say hello" },
         leading = { Avatar(c.title, c.id, group = c.type == ChatType.GROUP) },
         trailing = {
             Column(horizontalAlignment = Alignment.End) {
-                Text(timeLabel(c.lastAt), style = BasaltType.caption, color = if (c.unread > 0) p.accent else p.textFaint)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (c.muted) Icon(Icons.Rounded.NotificationsOff, contentDescription = "Muted", tint = p.textFaint, modifier = Modifier.size(14.dp))
+                    if (c.pinned) Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = p.textFaint, modifier = Modifier.size(14.dp))
+                    if (c.muted || c.pinned) Spacer(Modifier.width(4.dp))
+                    Text(timeLabel(c.lastAt), style = BasaltType.caption, color = if (c.unread > 0 && !c.muted) p.accent else p.textFaint)
+                }
                 if (c.unread > 0) {
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.size(20.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(20.dp).clip(CircleShape).background(if (c.muted) p.textFaint else p.accent), contentAlignment = Alignment.Center) {
                         Text(if (c.unread > 9) "9+" else c.unread.toString(), style = BasaltType.caption.copy(fontSize = 10.5.sp), color = p.onAccent)
                     }
                 }
             }
         },
         maxSubtitleLines = 1,
+        onLongClick = onLongClick,
         onClick = onClick,
     )
 }
@@ -309,6 +390,8 @@ fun ContactsTab(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val contacts by Mesh.db.contacts().contacts().collectAsState(initial = null)
     var confirm by remember { mutableStateOf<String?>(null) }
+    var contactMenu by remember { mutableStateOf<Contact?>(null) }
+    var renaming by remember { mutableStateOf<Contact?>(null) }
     TabPage("Contacts") {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(Gap.sm)) {
@@ -332,21 +415,52 @@ fun ContactsTab(nav: NavHostController) {
             BGroup {
                 list.forEachIndexed { i, c ->
                     if (i > 0) BDivider()
-                    Box(Modifier.combinedClickable(onClick = { nav.openChat(c.hash) }, onLongClick = { confirm = c.hash })) {
+                    Box(Modifier.combinedClickable(onClick = { nav.openChat(c.hash) }, onLongClick = { contactMenu = c })) {
                         BListRow(
-                            title = c.name,
-                            subtitle = Crypto.fingerprint(Protocol64.dec(c.xPub), Protocol64.dec(c.edPub)),
-                            leading = { Avatar(c.name, c.hash, colorIndex = c.color.takeIf { it > 0 }, emoji = c.emoji) },
-                            trailing = { if (c.verified) BBadge("Verified", p.success) else BBadge("Unverified", p.warning) },
+                            title = c.displayName,
+                            subtitle = (if (c.nickname.isNullOrBlank()) "" else "Their name: ${c.name} · ") + Crypto.fingerprint(Protocol64.dec(c.xPub), Protocol64.dec(c.edPub)),
+                            leading = { Avatar(c.displayName, c.hash, colorIndex = c.color.takeIf { it > 0 }, emoji = c.emoji) },
+                            trailing = {
+                                when {
+                                    c.blocked -> BBadge("Blocked", p.danger)
+                                    c.verified -> BBadge("Verified", p.success)
+                                    else -> BBadge("Unverified", p.warning)
+                                }
+                            },
                         )
                     }
                 }
             }
             Text(
-                "Long-press a contact to remove it.",
+                "Long-press a contact to rename, block or remove it.",
                 style = BasaltType.caption, color = p.textFaint, modifier = Modifier.padding(Gap.sm),
             )
         }
+    }
+    contactMenu?.let { c ->
+        ContactOptionsSheet(
+            c,
+            onDismiss = { contactMenu = null },
+            onRename = { contactMenu = null; renaming = c },
+            onBlock = { contactMenu = null; scope.launch { Mesh.setBlocked(c.hash, !c.blocked) } },
+            onRemove = { contactMenu = null; confirm = c.hash },
+        )
+    }
+    renaming?.let { c ->
+        var value by remember(c.hash) { mutableStateOf(c.nickname ?: c.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename ${c.displayName}") },
+            text = {
+                Column {
+                    Text("Only you see this name. Leave it empty to use the name they chose (${c.name}).", style = BasaltType.caption, color = p.textMuted)
+                    Spacer(Modifier.height(Gap.sm))
+                    androidx.compose.material3.OutlinedTextField(value, { value = it.take(40) }, singleLine = true, label = { Text("Name") })
+                }
+            },
+            confirmButton = { TextButton(onClick = { scope.launch { Mesh.rename(c.hash, value) }; renaming = null }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+        )
     }
     confirm?.let { hash ->
         AlertDialog(

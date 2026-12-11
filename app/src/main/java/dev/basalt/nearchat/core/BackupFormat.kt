@@ -195,13 +195,15 @@ object BackupFormat {
         o.put("contacts", JSONArray().apply {
             d.contacts.forEach { c ->
                 put(JSONObject().put("hash", c.hash).put("name", c.name).put("xPub", c.xPub).put("edPub", c.edPub).put("verified", c.verified)
-                    .put("color", c.color).put("emoji", c.emoji).put("addedAt", c.addedAt))
+                    .put("color", c.color).put("emoji", c.emoji).put("addedAt", c.addedAt)
+                    .put("blocked", c.blocked).put("nickname", c.nickname ?: JSONObject.NULL))
             }
         })
         o.put("chats", JSONArray().apply {
             d.chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("type", c.type).put("title", c.title).put("groupKey", c.groupKey ?: JSONObject.NULL)
-                    .put("members", c.members ?: JSONObject.NULL).put("disappearSeconds", c.disappearSeconds).put("lastAt", c.lastAt).put("lastPreview", c.lastPreview))
+                    .put("members", c.members ?: JSONObject.NULL).put("disappearSeconds", c.disappearSeconds).put("lastAt", c.lastAt).put("lastPreview", c.lastPreview)
+                    .put("pinned", c.pinned).put("muted", c.muted))
             }
         })
         o.put("messages", JSONArray().apply {
@@ -233,7 +235,10 @@ object BackupFormat {
                 val hash = c.str("hash")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val x = c.str("xPub") ?: return@mapNotNull null
                 val e = c.str("edPub") ?: return@mapNotNull null
-                Contact(hash, c.optString("name", "").ifEmpty { "Contact" }, x, e, c.optBoolean("verified", false), c.optInt("color", 0), c.optString("emoji", ""), c.optLong("addedAt", 0))
+                Contact(
+                    hash, c.optString("name", "").ifEmpty { "Contact" }, x, e, c.optBoolean("verified", false), c.optInt("color", 0), c.optString("emoji", ""), c.optLong("addedAt", 0),
+                    blocked = c.optBoolean("blocked", false), nickname = c.str("nickname")?.trim()?.take(40)?.ifEmpty { null },
+                )
             }.distinctBy { it.hash }
         }
         val chats = (o.optJSONArray("chats") ?: JSONArray()).let { a ->
@@ -241,7 +246,10 @@ object BackupFormat {
                 val c = a.optJSONObject(i) ?: return@mapNotNull null
                 val id = c.str("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val type = c.optInt("type", -1).takeIf { it in 0..2 } ?: return@mapNotNull null
-                Chat(id, type, c.optString("title", ""), c.str("groupKey"), c.str("members"), c.optLong("disappearSeconds", 0), c.optLong("lastAt", 0), c.optString("lastPreview", ""), 0)
+                Chat(
+                    id, type, c.optString("title", ""), c.str("groupKey"), c.str("members"), c.optLong("disappearSeconds", 0), c.optLong("lastAt", 0), c.optString("lastPreview", ""), 0,
+                    pinned = c.optBoolean("pinned", false), muted = c.optBoolean("muted", false),
+                )
             }.distinctBy { it.id }
         }
         val chatIds = chats.map { it.id }.toSet()

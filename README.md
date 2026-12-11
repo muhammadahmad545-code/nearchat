@@ -8,6 +8,16 @@ Part of the <b>Basalt</b> suite of offline Android apps.</p>
 
 ---
 
+## What's new in 1.5
+
+- **Pin and mute chats:** long-press a chat (or use the chat's menu) to pin it to the top or mute its notifications. Muted chats still receive messages and show them as unread.
+- **Block and rename contacts:** long-press a contact to give them a name only you see, block them (their messages, calls and requests are ignored; SOS alerts still get through) or remove them. Blocked contacts are marked in the list.
+- **Same names told apart:** two chats with the same name show a short id next to it.
+- **Day dividers:** messages are grouped under Today, Yesterday or the date, so you can tell when they were sent. The chat list says "Yesterday" and shows the year for older chats.
+- **Urdu reads right to left:** a message that is mostly Urdu reads correctly even when it starts with an English name.
+- **Send again:** a message that failed to go out can be sent again from its menu.
+- Pins, mutes, blocks and names travel with your backups.
+
 ## What's new in 1.4
 
 - **Updates keep downloading in the background:** after you tap Update you can leave the app or let the phone sleep; Android's download manager carries on (progress shows in the notification shade) and, when notifications are allowed, a *Update ready — tap to install* notification appears. Reopening the app shows *Install update*, never an error, and a dropped connection is retried automatically.

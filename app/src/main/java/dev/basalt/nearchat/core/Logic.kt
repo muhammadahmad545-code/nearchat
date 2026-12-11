@@ -130,3 +130,43 @@ object Receipts {
 
 /** Hops a message took: the sender's starting ttl minus what was left, plus one. */
 fun hopsFor(startTtl: Int, ttlLeft: Int): Int = (startTtl - ttlLeft + 1).coerceAtLeast(1)
+
+/** Dates and text direction for chats. Pure, so they are unit tested. */
+object Dates {
+    fun dayKey(ms: Long): Int {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
+    /** "Today", "Yesterday", "Monday, 8 December", "8 December" or "8 December 2025". */
+    fun dayLabel(ms: Long, now: Long = System.currentTimeMillis()): String {
+        val yesterday = java.util.Calendar.getInstance().apply { timeInMillis = now; add(java.util.Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+        return when (dayKey(ms)) {
+            dayKey(now) -> "Today"
+            dayKey(yesterday) -> "Yesterday"
+            else -> {
+                val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+                val n = java.util.Calendar.getInstance().apply { timeInMillis = now }
+                val pattern = when {
+                    now - ms < 6L * 86_400_000 -> "EEEE, d MMMM"
+                    c.get(java.util.Calendar.YEAR) == n.get(java.util.Calendar.YEAR) -> "d MMMM"
+                    else -> "d MMMM yyyy"
+                }
+                java.text.SimpleDateFormat(pattern, java.util.Locale.ENGLISH).format(java.util.Date(ms))
+            }
+        }
+    }
+
+    /** True when most letters are Urdu or Arabic, so the message reads right to left even if it starts with an English name. */
+    fun isMostlyRtl(text: String): Boolean {
+        var rtl = 0
+        var ltr = 0
+        for (ch in text) {
+            when (Character.getDirectionality(ch)) {
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> rtl++
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT -> ltr++
+            }
+        }
+        return rtl > ltr
+    }
+}

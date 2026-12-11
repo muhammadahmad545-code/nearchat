@@ -48,7 +48,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -166,6 +166,7 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     LaunchedEffect(chatId) { members = Mesh.memberHashes(chatId) }
     val isPublic = chatId == Mesh.PUBLIC_CHAT
+    var blockDialog by remember { mutableStateOf(false) }
     val contact = contacts.firstOrNull { it.hash == chatId }
     val inRange = peers.any { it.hash == chatId }
 
@@ -245,6 +246,17 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
                                 onClick = { menu = false; disappearDialog = true },
                             )
                         }
+                        if (!isPublic && c != null) {
+                            DropdownMenuItem(text = { Text(if (c.pinned) "Unpin chat" else "Pin chat") }, onClick = {
+                                menu = false; scope.launch { Mesh.setPinned(chatId, !c.pinned) }
+                            })
+                            DropdownMenuItem(text = { Text(if (c.muted) "Turn notifications on" else "Mute notifications") }, onClick = {
+                                menu = false; scope.launch { Mesh.setMuted(chatId, !c.muted); snack.showSnackbar(if (c.muted) "Notifications on" else "Muted. Messages still arrive.") }
+                            })
+                        }
+                        if (c?.type == ChatType.DIRECT) {
+                            DropdownMenuItem(text = { Text("Block contact", color = p.danger) }, onClick = { menu = false; blockDialog = true })
+                        }
                         DropdownMenuItem(text = { Text("Export chat") }, onClick = {
                             menu = false
                             export.launch("nearchat-${title.replace(Regex("[^A-Za-z0-9]+"), "-").lowercase()}.txt")
@@ -310,11 +322,20 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
                         modifier = Modifier.fillMaxWidth().padding(Gap.xl),
                     )
                 }
-                items(messages, key = { it.id }) { m ->
+                // Newest first (the list is reversed): a day divider goes above the first message of each day.
+                itemsIndexed(messages, key = { _, it -> it.id }) { i, m ->
                     Bubble(
                         m, showSender = c?.type != ChatType.DIRECT, player = player, ctx = ctx, nav = nav,
                         onLongPress = { actionFor = m }, onSwipeReply = { if (!m.deleted && m.kind != MsgKind.SYSTEM) replyTo = m },
                     )
+                    val older = messages.getOrNull(i + 1)
+                    if (older == null || dayKey(older.createdAt) != dayKey(m.createdAt)) {
+                        Text(
+                            dayLabel(m.createdAt),
+                            style = BasaltType.caption, color = p.textMuted, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = Gap.sm),
+                        )
+                    }
                 }
             }
             // Reply / edit bar
@@ -426,6 +447,7 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
             onDelete = { actionFor = null; scope.launch { report(Mesh.deleteForEveryone(m)) } },
             onInfo = { infoFor = m; actionFor = null },
             onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); actionFor = null },
+            onRetry = { actionFor = null; scope.launch { report(Mesh.retry(m)) } },
         )
     }
     infoFor?.let { m -> MessageInfoDialog(messages.firstOrNull { it.id == m.id } ?: m) { infoFor = null } }
@@ -457,6 +479,21 @@ fun ChatScreen(nav: NavHostController, chatId: String, @Suppress("UNUSED_PARAMET
             confirmButton = { TextButton(onClick = { disappearDialog = false }) { Text("Close") } },
         )
     }
+    if (blockDialog) {
+        AlertDialog(
+            onDismissRequest = { blockDialog = false },
+            title = { Text("Block $title?") },
+            text = { Text("Their messages, calls and contact requests are ignored. SOS alerts still get through. You can unblock them from Contacts.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    blockDialog = false
+                    scope.launch { Mesh.setBlocked(chatId, true); snack.showSnackbar("$title is blocked") }
+                }) { Text("Block", color = p.danger) }
+            },
+            dismissButton = { TextButton(onClick = { blockDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     if (deleteDialog) {
         AlertDialog(
             onDismissRequest = { deleteDialog = false },
@@ -581,7 +618,9 @@ private fun Bubble(
                             Text(sizeLabel(m.fileSize), style = BasaltType.caption, color = p.textMuted)
                         }
                     }
-                    else -> Text(m.body, style = BasaltType.body, color = p.text)
+                    // Urdu and English often mix in one message: follow the language most of it is in,
+                    // so an Urdu sentence that starts with an English name still reads right to left.
+                    else -> Text(m.body, style = BasaltType.body.copy(textDirection = bodyDirection(m.body)), color = p.text)
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (m.expiresAt != null) {
@@ -725,3 +764,10 @@ private fun VoiceButton(recording: Boolean, onRecording: (Boolean) -> Unit, ctx:
     ) { Icon(Icons.Rounded.Mic, null, tint = if (recording) androidx.compose.ui.graphics.Color.White else p.onAccent) }
 }
 
+/** Right to left when most of the letters are Urdu or Arabic, otherwise left to right. */
+fun bodyDirection(text: String): androidx.compose.ui.text.style.TextDirection =
+    if (dev.basalt.nearchat.core.Dates.isMostlyRtl(text)) androidx.compose.ui.text.style.TextDirection.Rtl else androidx.compose.ui.text.style.TextDirection.Ltr
+
+private fun dayKey(ms: Long): Int = dev.basalt.nearchat.core.Dates.dayKey(ms)
+
+fun dayLabel(ms: Long): String = dev.basalt.nearchat.core.Dates.dayLabel(ms)

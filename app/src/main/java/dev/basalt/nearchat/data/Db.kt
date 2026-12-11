@@ -27,7 +27,13 @@ data class Contact(
     val color: Int = 0,
     val emoji: String = "",
     val addedAt: Long = System.currentTimeMillis(),
-)
+    /** Blocked: their messages, calls and requests are ignored (SOS alerts still get through). */
+    @ColumnInfo(defaultValue = "0") val blocked: Boolean = false,
+    /** A name you gave them on this phone; their own profile name is kept in [name]. */
+    val nickname: String? = null,
+) {
+    val displayName: String get() = nickname?.takeIf { it.isNotBlank() } ?: name
+}
 
 object ChatType {
     const val DIRECT = 0
@@ -49,6 +55,10 @@ data class Chat(
     val lastAt: Long = 0,
     val lastPreview: String = "",
     val unread: Int = 0,
+    /** Kept at the top of the chat list. */
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+    /** No notifications; unread counts still show. */
+    @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
 )
 
 object MsgKind {
@@ -130,8 +140,20 @@ data class ContactRequest(
 
 @Dao
 interface ChatDao {
-    @Query("SELECT * FROM chats WHERE type != 2 ORDER BY lastAt DESC")
+    @Query("SELECT * FROM chats WHERE type != 2 ORDER BY pinned DESC, lastAt DESC")
     fun chats(): Flow<List<Chat>>
+
+    @Query("UPDATE chats SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
+
+    @Query("UPDATE chats SET muted = :muted WHERE id = :id")
+    suspend fun setMuted(id: String, muted: Boolean)
+
+    @Query("UPDATE chats SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: String, title: String)
+
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun deleteMessage(id: String)
 
     @Query("SELECT * FROM chats WHERE id = :id")
     fun chatFlow(id: String): Flow<Chat?>
@@ -266,6 +288,15 @@ interface ContactDao {
     @Query("DELETE FROM contacts WHERE hash = :hash")
     suspend fun delete(hash: String)
 
+    @Query("UPDATE contacts SET blocked = :blocked WHERE hash = :hash")
+    suspend fun setBlocked(hash: String, blocked: Boolean)
+
+    @Query("UPDATE contacts SET nickname = :nickname WHERE hash = :hash")
+    suspend fun setNickname(hash: String, nickname: String?)
+
+    @Query("SELECT blocked FROM contacts WHERE hash = :hash")
+    suspend fun isBlocked(hash: String): Boolean?
+
     @Query("SELECT * FROM requests ORDER BY createdAt DESC")
     fun requests(): Flow<List<ContactRequest>>
 
@@ -279,7 +310,7 @@ interface ContactDao {
     suspend fun deleteRequest(hash: String)
 }
 
-@Database(entities = [Contact::class, Chat::class, Message::class, ContactRequest::class, SharedLocation::class], version = 2, exportSchema = false)
+@Database(entities = [Contact::class, Chat::class, Message::class, ContactRequest::class, SharedLocation::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun chats(): ChatDao
     abstract fun contacts(): ContactDao
@@ -289,7 +320,7 @@ abstract class AppDb : RoomDatabase() {
 
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "nearchat.db")
-                .addMigrations(Migrations.M1_2)
+                .addMigrations(Migrations.M1_2, Migrations.M2_3)
                 .build().also { instance = it }
         }
     }
@@ -320,6 +351,20 @@ object Migrations {
     val M1_2 = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             V1_TO_V2.forEach { db.execSQL(it) }
+        }
+    }
+
+    /** 1.4 -> 1.5: pin and mute chats, block and rename contacts. */
+    val V2_TO_V3 = listOf(
+        "ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE chats ADD COLUMN muted INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE contacts ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE contacts ADD COLUMN nickname TEXT",
+    )
+
+    val M2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            V2_TO_V3.forEach { db.execSQL(it) }
         }
     }
 }

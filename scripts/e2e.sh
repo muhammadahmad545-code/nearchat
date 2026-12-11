@@ -360,9 +360,15 @@ if has_text "Release notes" || has_text "checks each time"; then fail "updates s
 shot e2e-updates-row
 
 # Treat the latest release as new (adb-only hook), start the download, then leave and let the phone sleep.
-adb shell am start -n "$PKG/dev.basalt.nearchat.MainActivity" --es basalt.update_test 1 >/dev/null 2>&1; sleep 8
-tap_text "Settings"; sleep 2
-swipe_to "Update" >/dev/null
+# GitHub's API sometimes rate-limits the shared CI address ("Update problem"); wait and try again.
+for attempt in 1 2 3; do
+  adb shell am force-stop "$PKG"; sleep 2
+  adb shell am start -n "$PKG/dev.basalt.nearchat.MainActivity" --es basalt.update_test 1 >/dev/null 2>&1; sleep 8
+  tap_text "Settings"; sleep 2
+  swipe_to "Update" >/dev/null
+  wait_contains "is available" 10 && break
+  echo "update not offered yet (attempt $attempt); waiting before trying again"; sleep 40
+done
 expect "is available" 20 "the latest release is offered (test mode)"
 shot e2e-update-available
 tap_text "Update"; sleep 1

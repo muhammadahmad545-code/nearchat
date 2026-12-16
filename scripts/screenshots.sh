@@ -7,12 +7,12 @@ mkdir -p "$OUT"
 adb wait-for-device
 adb install -r -g "$1"
 
-# A tidy status bar: 9:41, full battery and signal, no notification icons.
+# A tidy status bar: the real time (it must match the chats), full battery, no notification icons.
 adb shell settings put global sysui_demo_allowed 1
 demo() { adb shell am broadcast -a com.android.systemui.demo -e command "$@" >/dev/null; }
 clean_bar() {
   demo enter
-  demo clock -e hhmm 0941
+  demo clock -e hhmm "$(adb shell date +%H%M | tr -d '\r')"
   demo battery -e level 100 -e plugged false
   demo network -e wifi hide -e mobile hide -e airplane show
   demo notifications -e visible false
@@ -47,6 +47,7 @@ snap group "chat/$GROUP"
 snap nearby nearby
 snap sos sos
 adb shell am broadcast -f 32 -n "$PKG/.DemoSeedReceiver" --ei theme 2 >/dev/null; sleep 2
+adb shell cmd uimode night yes; sleep 2
 snap chat-dark "chat/$DIRECT"
 snap chats-dark
 ls -la "$OUT"

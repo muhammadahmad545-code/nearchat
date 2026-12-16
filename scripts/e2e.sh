@@ -369,23 +369,30 @@ for attempt in 1 2 3; do
   wait_contains "is available" 10 && break
   echo "update not offered yet (attempt $attempt); waiting before trying again"; sleep 40
 done
-expect "is available" 20 "the latest release is offered (test mode)"
-shot e2e-update-available
-tap_text "Update"; sleep 1
-shot e2e-update-downloading
-if has_text "continues in the background" || has_text "ready to install"; then pass "download starts and says it continues in the background"; else fail "download starts and says it continues in the background"; fi
-adb shell input keyevent KEYCODE_HOME; sleep 1
-adb shell input keyevent 223; sleep 20
-adb shell input keyevent 224; sleep 2
-adb shell input keyevent 82; sleep 1
-adb shell dumpsys notification --noredact > "$OUT/notifications-update.txt" 2>/dev/null
-launch; sleep 5; dismiss_anr
-tap_text "Settings"; sleep 2
-swipe_to "Install update" >/dev/null
-expect "Install update" 30 "after leaving the app and sleeping, the update is ready to install"
-expect_not "Update problem" 1 "no error after the phone slept"
-shot e2e-update-ready
-grep -q "Update ready" "$OUT/notifications-update.txt" && pass "Update ready notification was posted" || echo "note: no Update ready notification (notifications may be off on the emulator)"
+# Only GitHub's own rate limit on the shared CI address skips these steps; any other update problem still fails.
+if ! wait_contains "is available" 20 && wait_contains "Too many update checks right now" 2; then
+  shot e2e-update-rate-limited
+  echo "::warning title=Update test skipped::GitHub rate-limited this runner, so the update download was not tested in this run."
+  echo "E2E SKIP: update download (GitHub rate-limited this runner)"
+else
+  expect "is available" 20 "the latest release is offered (test mode)"
+  shot e2e-update-available
+  tap_text "Update"; sleep 1
+  shot e2e-update-downloading
+  if has_text "continues in the background" || has_text "ready to install"; then pass "download starts and says it continues in the background"; else fail "download starts and says it continues in the background"; fi
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell input keyevent 223; sleep 20
+  adb shell input keyevent 224; sleep 2
+  adb shell input keyevent 82; sleep 1
+  adb shell dumpsys notification --noredact > "$OUT/notifications-update.txt" 2>/dev/null
+  launch; sleep 5; dismiss_anr
+  tap_text "Settings"; sleep 2
+  swipe_to "Install update" >/dev/null
+  expect "Install update" 30 "after leaving the app and sleeping, the update is ready to install"
+  expect_not "Update problem" 1 "no error after the phone slept"
+  shot e2e-update-ready
+  grep -q "Update ready" "$OUT/notifications-update.txt" && pass "Update ready notification was posted" || echo "note: no Update ready notification (notifications may be off on the emulator)"
+fi
 
 # --- Upgrade from the released 1.0.0 keeps data (Room migration 1 -> 2) ----------------------------------
 OLD=$(ls old/*-x86_64.apk 2>/dev/null | head -1)

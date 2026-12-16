@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets adb fill the app with sample chats for screenshots. Never part of a release. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The DUMP permission limits this to adb shell; other apps cannot hold it. -->
+        <receiver
+            android:name=".DemoSeedReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

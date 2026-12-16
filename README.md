@@ -2,80 +2,43 @@
 
 <h1 align="center">Nearchat</h1>
 
-<p align="center">Chat, share and call with people nearby: no internet, no SIM balance, no Wi-Fi router.<br>
-Phone to phone over Bluetooth and Wi-Fi Direct, with mesh relaying through other Nearchat phones.<br>
-Part of the <b>Basalt</b> suite of offline Android apps.</p>
+<p align="center"><b>Chat, share and call with people nearby. No internet, no SIM, no router.</b><br>
+Messages travel phone to phone over Bluetooth and Wi-Fi Direct, and hop through other Nearchat phones to reach people further away.</p>
 
----
+<p align="center">
+<a href="https://github.com/muhammadahmad545-code/nearchat/releases/latest"><img src="https://img.shields.io/github/v/release/muhammadahmad545-code/nearchat?label=Download%20APK&style=for-the-badge&color=047857" alt="Download the latest APK"></a>
+<a href="https://github.com/muhammadahmad545-code/nearchat/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/muhammadahmad545-code/nearchat/build.yml?branch=main&style=for-the-badge&label=build%20and%20tests" alt="Build and test status"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-047857?style=for-the-badge" alt="MIT licence"></a>
+</p>
 
-## What's new in 1.5
+<p align="center">
+<img src="docs/screenshots/chats.png" width="24%" alt="Chat list with a pinned chat, a group and unread messages">
+<img src="docs/screenshots/chat.png" width="24%" alt="An encrypted chat in English and Urdu, with a reaction and read receipts">
+<img src="docs/screenshots/sos.png" width="24%" alt="SOS screen: hold for three seconds to alert everyone">
+<img src="docs/screenshots/chat-dark.png" width="24%" alt="The same chat in the dark theme">
+</p>
+<p align="center"><sub>Real screens from an Android emulator, filled with sample chats.</sub></p>
 
-- **Pin and mute chats:** long-press a chat (or use the chat's menu) to pin it to the top or mute its notifications. Muted chats still receive messages and show them as unread.
-- **Block and rename contacts:** long-press a contact to give them a name only you see, block them (their messages, calls and requests are ignored; SOS alerts still get through) or remove them. Blocked contacts are marked in the list.
-- **Same names told apart:** two chats with the same name show a short id next to it.
-- **Day dividers:** messages are grouped under Today, Yesterday or the date, so you can tell when they were sent. The chat list says "Yesterday" and shows the year for older chats.
-- **Urdu reads right to left:** a message that is mostly Urdu reads correctly even when it starts with an English name.
-- **Send again:** a message that failed to go out can be sent again from its menu.
-- Pins, mutes, blocks and names travel with your backups.
+## Why it is interesting
 
-## What's new in 1.4
+- **A mesh network written in plain Kotlin.** Flooding with dedupe, hop limits, store and forward for 48 hours and signed delivery receipts. The router has no Android code, so whole networks of phones are simulated in unit tests.
+- **End-to-end encrypted.** A fresh X25519 key for every direct message, AES-256-GCM, Ed25519 signatures, and contacts verified by QR code. Phones that relay a message cannot read it.
+- **Made for when the network is gone.** SOS alerts with your position, live location with a compass arrow, walkie-talkie and voice calls, all without internet.
+- **Tested like a user would use it.** Every push runs unit tests and lint, then installs the app on an emulator and goes through onboarding, chats, SOS, backup and restore, and an upgrade from version 1.0.
 
-- **Updates keep downloading in the background:** after you tap Update you can leave the app or let the phone sleep; Android's download manager carries on (progress shows in the notification shade) and, when notifications are allowed, a *Update ready — tap to install* notification appears. Reopening the app shows *Install update*, never an error, and a dropped connection is retried automatically.
-- **Simpler Updates section:** *Check for updates* shows the installed version and its size, with a proper Check button. The update card shows short, cleaned-up notes before downloading and only the progress while downloading.
+## Install
 
-## What's new in 1.3
+1. Download **`nearchat-<version>-arm64-v8a.apk`** from the [latest release](https://github.com/muhammadahmad545-code/nearchat/releases/latest). It fits almost every phone from the last several years; `armeabi-v7a` is for older 32-bit phones.
+2. Open it and allow the install. Android 8.0 or newer.
+3. Install it on a second phone, open **Nearby** on both, and scan each other's QR code.
 
-- **Appearance, your way:** Settings → Appearance. Theme (system, light, dark), 12 accent colours or any colour from the picker, background tone (neutral, warm, cool, tinted, pure black), font (Inter, Manrope, Space Grotesk, Lora or the system font), text size and bold text, density, corner shape, depth (flat, soft shadows or glass), navigation bar style and animations.
-- **Live preview:** the whole app shows your choices while the Appearance screen is open; Apply keeps them, leaving without applying puts everything back, and Reset to default is one tap away. Custom colours are adjusted just enough to stay readable in both themes.
-
-## What's new in 1.2
-
-- **Backup and restore for a new phone:** Settings → *Back up to a file* saves your chats, contacts, groups, photos and files, your profile, settings and identity keys into one `.zip`, through Android's own "Save to" screen (Downloads, Drive, a USB stick…).
-- **Restore keeps you you:** on a new phone, tap *Restore from a backup* on the profile screen. The phone takes over your identity, so the fingerprint stays the same and contacts keep recognising you. On a phone that already has its own chats, the chats are added and the phone keeps its own keys (the confirmation says so).
-- **Password required:** the file holds private keys, so every entry is sealed with AES-256-GCM under a key derived from your password (PBKDF2-SHA256, 210,000 rounds). A wrong password and a damaged file are told apart, and both are caught before anything changes.
-- **Safe to repeat:** messages, chats and contacts already on the phone are skipped, and the import runs in one database transaction.
-
-## What's new in 1.1
-
-- **SOS alert**: hold the red SOS button for 3 seconds. Your name, an optional note and your GPS position
-  go to all your contacts (end-to-end encrypted, up to **10 hops**) and to the Nearby room. Receivers get a loud
-  full-screen alert and a card with the distance and an arrow towards you. One SOS per minute.
-- **Share location and Find**: in a chat, + → Location: send your position once, or share it live for 15 minutes
-  or 1 hour (an update at most every 30 s). Friends open **Find**: a compass arrow, the distance and how old the
-  last update is, with no map tiles or internet. "Open in maps app" hands the coordinates to an offline map app.
-- **Reply, reactions and Seen**: swipe a message right (or long-press) to reply with a quote; six emoji
-  reactions; blue ✓✓ when a 1:1 message was seen. Read receipts can be turned off (then you don't see others' either).
-- **Edit and delete for everyone** within 15 minutes. The change travels through the mesh and is only applied
-  when it is signed by the same person who sent the message.
-- **Walkie-talkie**: hold "Hold to talk" in a chat to speak live to members in direct range; everyone sees who is talking.
-- **Network screen** (Nearby → Network): phones in direct range, messages relayed for others (today and total),
-  your messages waiting for a path, and average hops. Every message has **Info** (long-press): sent, delivered,
-  seen and "via N hops".
-- **Battery saver**: searches for new phones 20 s out of every 2 minutes instead of all the time.
-- Upgrading from 1.0 keeps all chats (database migration, tested by installing 1.0.0 and upgrading on CI).
+New versions are offered inside the app. See the [changelog](CHANGELOG.md) for what changed.
 
 ## What it is
 
 Nearchat turns the phones around you into a small private network. Messages go straight to a friend's
 phone when it is close, or hop through other Nearchat phones in between. It is useful at festivals,
 on hikes, on campus, in a building with no signal, or when the network is down.
-
-### Honest limits
-
-- **Nearby only.** A phone reaches others about **30–100 m** away directly (less through walls). Further
-  away works only when other Nearchat phones sit in between and relay. Someone far away with no chain of
-  phones between you **cannot** be reached.
-- **Store and forward, not magic.** A message waits up to **48 hours** in the mesh for a path. If nobody
-  carries it to the recipient in that time, it expires. "Sent" means it left your phone; "Delivered"
-  means the recipient's phone confirmed it.
-- **Calls and big files need direct range.** Voice calls and files over 5 MB only work between two phones
-  close to each other. Through the mesh, files are capped at 5 MB and sent in chunks.
-- **GPS indoors and the compass.** GPS works offline but needs open sky; indoors a fix can take minutes or never
-  come (an SOS then goes without a location after 20 s and says so). The compass arrow is thrown off by metal,
-  magnets and phone cases; moving the phone in a figure 8 recalibrates it. Distances are as good as both GPS fixes.
-- **Walkie-talkie and calls are direct-range only**, and an SOS still needs a chain of Nearchat phones to reach anyone.
-- **The Nearby room is public.** It is not encrypted; anyone in range can read it.
-- Relays see some metadata (see below). Battery use goes up while "Stay reachable" is on.
 
 ## Features
 
@@ -152,6 +115,23 @@ signature and authentication tag. Contacts added over the air (not by QR) could 
 impersonated by someone in the middle at the moment you add them, which is why they stay "Unverified"
 until you scan each other's codes. There is no forward secrecy for the recipient's long-term key.
 
+## Honest limits
+
+- **Nearby only.** A phone reaches others about **30–100 m** away directly (less through walls). Further
+  away works only when other Nearchat phones sit in between and relay. Someone far away with no chain of
+  phones between you **cannot** be reached.
+- **Store and forward, not magic.** A message waits up to **48 hours** in the mesh for a path. If nobody
+  carries it to the recipient in that time, it expires. "Sent" means it left your phone; "Delivered"
+  means the recipient's phone confirmed it.
+- **Calls and big files need direct range.** Voice calls and files over 5 MB only work between two phones
+  close to each other. Through the mesh, files are capped at 5 MB and sent in chunks.
+- **GPS indoors and the compass.** GPS works offline but needs open sky; indoors a fix can take minutes or never
+  come (an SOS then goes without a location after 20 s and says so). The compass arrow is thrown off by metal,
+  magnets and phone cases; moving the phone in a figure 8 recalibrates it. Distances are as good as both GPS fixes.
+- **Walkie-talkie and calls are direct-range only**, and an SOS still needs a chain of Nearchat phones to reach anyone.
+- **The Nearby room is public.** It is not encrypted; anyone in range can read it.
+- Relays see some metadata (see below). Battery use goes up while "Stay reachable" is on.
+
 ## Permissions — and why
 
 | Permission | Why |
@@ -197,3 +177,18 @@ foreground after 15 minutes (only when the phone has internet). If a newer versi
 shows an update card. The app picks the APK for your processor, downloads it, checks its size and SHA-256
 (from GitHub's digest or the `.sha256` file next to it), then opens Android's installer. Android also checks
 that the update is signed with the same key. Settings → Updates checks by hand.
+
+## Part of Basalt
+
+Nearchat belongs to **Basalt**, a family of offline Android apps that share one design and one update system:
+[Relay](https://github.com/muhammadahmad545-code/relay) ·
+[Autopilot](https://github.com/muhammadahmad545-code/autopilot) ·
+[Notivault](https://github.com/muhammadahmad545-code/notivault) ·
+[Scanly](https://github.com/muhammadahmad545-code/scanly) ·
+[Gymdesk](https://github.com/muhammadahmad545-code/gymdesk) ·
+[Clocked](https://github.com/muhammadahmad545-code/clocked) ·
+[Plania](https://github.com/muhammadahmad545-code/plania)
+
+## Licence
+
+[MIT](LICENSE)

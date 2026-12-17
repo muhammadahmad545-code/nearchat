@@ -2,6 +2,10 @@
 
 Every version of Nearchat, newest first. Signed APKs are on the [releases page](https://github.com/muhammadahmad545-code/nearchat/releases).
 
+## 1.5.1
+
+- **Readable status bar in every theme:** the clock and battery icons now follow the theme you pick in Nearchat. Before, choosing Dark while the phone was in light mode left dark icons on a dark background.
+
 ## 1.5
 
 - **Pin and mute chats:** long-press a chat (or use the chat's menu) to pin it to the top or mute its notifications. Muted chats still receive messages and show them as unread.

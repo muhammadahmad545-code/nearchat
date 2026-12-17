@@ -348,6 +348,35 @@ to_top
 if find_selected "Nearchat accent"; then pass "Reset to default returns to the app colour"; else fail "Reset to default returns to the app colour"; fi
 back
 
+# --- 1.5.1: the status bar icons follow the app's theme, not the phone's ----------------------------
+# Android lists LIGHT_STATUS_BARS on a window that asks for dark icons (for a light background).
+dark_icons() {
+  adb shell dumpsys window windows > "$OUT/windows.txt" 2>/dev/null
+  awk -v app="$PKG/" '/Window #/ { mine = index($0, app) > 0 } mine && /LIGHT_STATUS_BARS/ { found = 1 } END { exit !found }' "$OUT/windows.txt"
+}
+adb shell cmd uimode night no >/dev/null; sleep 3
+adb shell am force-stop "$PKG"; sleep 2
+launch; sleep 6; dismiss_anr
+if dark_icons; then pass "light theme has dark status bar icons"; else fail "light theme has dark status bar icons"; fi
+tap_text "Settings"; sleep 2
+reach_tap "Appearance"; sleep 3
+tap_text "Dark"; sleep 2
+shot e2e-dark-preview
+if dark_icons; then fail "previewing Dark on a light phone switches to light icons"; else pass "previewing Dark on a light phone switches to light icons"; fi
+back; expect "Discard" 5 "leaving an unapplied theme asks first"; tap_text "Discard"; sleep 2
+if dark_icons; then pass "discarding the preview puts dark icons back"; else fail "discarding the preview puts dark icons back"; fi
+reach_tap "Appearance"; sleep 3
+tap_text "Dark"; sleep 1; tap_text "Apply"; sleep 2
+adb shell am force-stop "$PKG"; sleep 2
+launch; sleep 6; dismiss_anr
+shot e2e-dark-on-light-phone
+if dark_icons; then fail "Dark theme on a light phone has light icons after a restart"; else pass "Dark theme on a light phone has light icons after a restart"; fi
+tap_text "Settings"; sleep 2
+reach_tap "Appearance"; sleep 3
+tap_text "System"; sleep 1; tap_text "Apply"; sleep 2
+if dark_icons; then pass "going back to System restores dark icons"; else fail "going back to System restores dark icons"; fi
+back
+
 # --- 1.4: Updates: version and size, a real Check button, and a download that survives sleep ---------
 adb shell am force-stop "$PKG"; sleep 2
 launch; sleep 6; dismiss_anr

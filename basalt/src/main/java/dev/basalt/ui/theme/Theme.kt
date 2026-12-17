@@ -1,5 +1,10 @@
 package dev.basalt.ui.theme
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -8,10 +13,12 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
@@ -22,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.basalt.ui.R
+import android.graphics.Color as AndroidColor
 
 /** One accent per app; everything else is the shared calm neutrals of the Basalt suite. */
 @Immutable
@@ -279,10 +287,12 @@ fun BasaltTheme(accent: BasaltAccent, mode: ThemeMode = ThemeMode.System, appear
         ThemeMode.Dark -> true
     }
     val palette = BasaltPalette.build(dark, appearance.resolveAccent(accent), appearance.tone)
+    SystemBarIcons(dark)
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalBasalt provides palette,
         LocalAppAccent provides accent,
+        LocalThemeDark provides dark,
         LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
     ) {
         MaterialTheme(
@@ -299,6 +309,39 @@ fun BasaltTheme(accent: BasaltAccent, mode: ThemeMode = ThemeMode.System, appear
         )
     }
 }
+
+/** The brightness of the enclosing [BasaltTheme], or null at the root. */
+private val LocalThemeDark = staticCompositionLocalOf<Boolean?> { null }
+
+/**
+ * Keeps the clock, battery and navigation buttons readable: they follow the theme being drawn, which
+ * may differ from the phone's own theme. A nested theme (the Appearance preview) puts the outer
+ * theme's icons back when it leaves.
+ */
+@Composable
+private fun SystemBarIcons(dark: Boolean) {
+    val activity = LocalContext.current.findActivity() ?: return
+    val outer = LocalThemeDark.current
+    DisposableEffect(activity, dark, outer) {
+        activity.drawBehindSystemBars(dark)
+        onDispose { if (outer != null) activity.drawBehindSystemBars(outer) }
+    }
+}
+
+private fun ComponentActivity.drawBehindSystemBars(dark: Boolean) = enableEdgeToEdge(
+    statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { dark },
+    navigationBarStyle = SystemBarStyle.auto(NAV_SCRIM_LIGHT, NAV_SCRIM_DARK) { dark },
+)
+
+private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+// The same scrims enableEdgeToEdge() uses by default behind three-button navigation.
+private val NAV_SCRIM_LIGHT = AndroidColor.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val NAV_SCRIM_DARK = AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 /** The app's own accent, so the Appearance screen can offer it. */
 val LocalAppAccent = staticCompositionLocalOf { BasaltAccent.Emerald }
